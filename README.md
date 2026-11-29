@@ -1,0 +1,68 @@
+# windoof-wine
+
+Self-contained Wine runtimes for [WinDoof](https://github.com/mkloubert/windoof-on-mac-poc),
+built from the official **CrossOver FOSS sources** by CodeWeavers.
+
+Why our own build? DXMT (Direct3D 10/11 on Metal) needs a Wine whose
+`winemac.drv` exports a few functions. CrossOver-based Wine (24 or newer)
+does this. Upstream Wine does not.
+
+## What a build contains
+
+- Wine for macOS x86_64 (runs through Rosetta 2 on Apple Silicon),
+  new WoW64 mode (64-bit and 32-bit Windows programs).
+- All libraries it needs (`lib/*.dylib`): freetype, gnutls, SDL2,
+  MoltenVK and their dependencies. Paths are relative (`@rpath`), so the
+  archive works on any Mac without Homebrew.
+- Wine Mono and Wine Gecko, so new prefixes do not ask to download them.
+
+Every build is checked before it is published (`scripts/verify.sh`):
+no Homebrew paths are left, `winemac.so` exports the DXMT functions, and a
+new prefix runs `cmd /c ver`.
+
+## Make a new build
+
+1. Download the newest `crossover-sources-<version>.tar.gz` from
+   https://media.codeweavers.com/pub/crossover/source/ (in your browser).
+2. Get its SHA-256: `shasum -a 256 crossover-sources-<version>.tar.gz`
+3. If GitHub cannot download from CodeWeavers (the site may block
+   scripts), upload the file to a release of this repo (for example a
+   release named `sources`) and use that URL.
+4. Actions → **Build Wine** → **Run workflow**, and fill in:
+   - `source_url`: the URL of the tarball
+   - `source_sha256`: its SHA-256
+   - `version`: for example `cx25.1.1-1`
+5. A build takes about 1–2 hours. When it passes, a release with
+   `windoof-wine-<version>-x86_64.tar.xz` and its `.sha256` is created.
+
+If it fails, open the run, download the artifact `build-<version>`
+(`configure.out`, `config.log`, `make.log`, ...).
+
+## Add a build to the windoof index
+
+In `index/index.toml` of windoof:
+
+```toml
+[[runtime]]
+id = "windoof-wine-cx25.1.1-1"
+url = "https://github.com/mkloubert/windoof-wine/releases/download/cx25.1.1-1/windoof-wine-cx25.1.1-1-x86_64.tar.xz"
+sha256 = "<from the .sha256 file>"
+root = "wine"
+wine_bin = "bin/wine"
+wineserver_bin = "bin/wineserver"
+arch = "x86_64"
+default = true
+
+[runtime.capabilities]
+wine_base = "cx25.1.1"
+wow64_new = true
+backends = ["wined3d", "dxmt"]
+requires_rosetta = true
+min_macos = "26.0"
+```
+
+## License
+
+The build scripts are licensed under the GNU Affero General Public License
+v3.0 or later (`LICENSE`). Wine itself is licensed under the GNU LGPL 2.1
+or later. The release notes of every build link to the exact sources.

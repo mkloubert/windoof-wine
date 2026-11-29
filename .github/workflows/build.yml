@@ -1,0 +1,115 @@
+# WinDoof
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Builds a self-contained Wine runtime for windoof from the CrossOver FOSS
+# sources and publishes it as a GitHub release.
+#
+# Start it by hand: Actions -> "Build Wine" -> "Run workflow".
+
+name: Build Wine
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: "URL of crossover-sources-<version>.tar.gz"
+        required: true
+      source_sha256:
+        description: "SHA-256 of that file (shasum -a 256 <file>)"
+        required: true
+      version:
+        description: "Release tag, e.g. cx25.1.1-1 (the -1 counts your own rebuilds)"
+        required: true
+      publish:
+        description: "Create a GitHub release when the build and checks pass"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Last x86_64 macOS runner on GitHub (supported until about August 2027).
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    env:
+      SOURCE_URL: ${{ inputs.source_url }}
+      SOURCE_SHA256: ${{ inputs.source_sha256 }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs
+        run: |
+          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "bad version: $VERSION"; exit 1; }
+          [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 must be 64 lowercase hex chars"; exit 1; }
+
+      - name: Install build tools and libraries
+        run: |
+          brew update
+          brew install bison flex pkgconf mingw-w64 freetype gnutls sdl2 molten-vk vulkan-headers
+
+      - name: Download and check sources
+        run: |
+          curl -fL --retry 3 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" -o sources.tar.gz "$SOURCE_URL"
+          echo "$SOURCE_SHA256  sources.tar.gz" | shasum -a 256 -c -
+
+      - name: Build
+        run: scripts/build.sh sources.tar.gz stage
+
+      - name: Verify
+        run: scripts/verify.sh stage/wine
+
+      - name: Package
+        run: |
+          NAME="windoof-wine-$VERSION-x86_64"
+          mkdir -p dist
+          tar -C stage -cJf "dist/$NAME.tar.xz" wine
+          (cd dist && shasum -a 256 "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
+          cat dist/*.sha256
+          {
+            echo "Self-contained Wine runtime for windoof, built from the CrossOver FOSS sources."
+            echo
+            echo '```'
+            cat stage/build-info.txt
+            echo "archive sha256: $(cut -d' ' -f1 "dist/$NAME.tar.xz.sha256")"
+            echo '```'
+            echo
+            echo "Index entry: root = \"wine\", wine_bin = \"bin/wine\", wineserver_bin = \"bin/wineserver\"."
+            echo
+            echo "Wine is licensed under the LGPL 2.1 or later. Source: $SOURCE_URL"
+          } > dist/notes.md
+
+      - name: Upload logs and archive
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ inputs.version }}
+          path: |
+            stage/*.log
+            stage/*.out
+            stage/build-info.txt
+            dist/
+          if-no-files-found: ignore
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" dist/*.tar.xz dist/*.sha256 \
+            --title "Wine $VERSION" --notes-file dist/notes.md
