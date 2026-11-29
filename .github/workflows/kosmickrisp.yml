@@ -77,10 +77,17 @@ jobs:
           fi
           # The loader and the driver are built as x86_64: on Apple Silicon
           # through Rosetta. The CL tools of stage 2 are built natively.
-          if [ "$(uname -m)" = "arm64" ]; then
+          # Ask the hardware, not `uname -m`: a runner that itself runs under
+          # Rosetta reports x86_64 even on Apple Silicon.
+          if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
             arch -x86_64 /usr/bin/true || { echo "error: Rosetta 2 is not installed"; exit 1; }
             echo "X86=arch -x86_64" >> "$GITHUB_ENV"
-            echo "Apple Silicon: building through Rosetta"
+            echo "Apple Silicon (this shell: $(uname -m)): building through Rosetta"
+            # arm64 Homebrew refuses to run under Rosetta, so call it natively.
+            case "$BREW_BIN" in
+              /opt/homebrew/*) echo "BREW_RUN=arch -arm64" >> "$GITHUB_ENV" ;;
+              *) echo "BREW_RUN=" >> "$GITHUB_ENV" ;;
+            esac
           else
             echo "error: the checks need Apple Silicon (an Intel Mac cannot run KosmicKrisp)"; exit 1
           fi
@@ -97,13 +104,13 @@ jobs:
           FORMULAS="meson ninja cmake bison flex pkgconf python llvm libclc spirv-llvm-translator spirv-tools gh"
           missing=""
           for f in $FORMULAS; do
-            "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
+            $BREW_RUN "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
           done
           if [ -z "$missing" ]; then
             echo "all build tools are already installed"
           else
             echo "installing:$missing"
-            "$BREW_BIN" install $missing
+            $BREW_RUN "$BREW_BIN" install $missing
           fi
 
       - name: Build
