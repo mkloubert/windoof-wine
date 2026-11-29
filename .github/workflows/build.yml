@@ -89,7 +89,8 @@ jobs:
 
       - name: Install build tools
         run: |
-          FORMULAS="bison flex pkgconf mingw-w64 autoconf automake libtool cmake"
+          # gh is needed by the "Publish release" step.
+          FORMULAS="bison flex pkgconf mingw-w64 autoconf automake libtool cmake gh"
           missing=""
           for f in $FORMULAS; do
             "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"

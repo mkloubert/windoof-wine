@@ -51,8 +51,11 @@ One-time setup, as the user who owns Homebrew:
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-brew install bison flex pkgconf mingw-w64 autoconf automake libtool cmake
+brew install bison flex pkgconf mingw-w64 autoconf automake libtool cmake gh
 ```
+
+`gh` is only used to publish the release. The workflow passes its own token,
+so you do not need to run `gh auth login` for the runner.
 
 If the runner runs as a different user, that user only needs read access to
 Homebrew. The workflow skips `brew install` when all tools are there.
