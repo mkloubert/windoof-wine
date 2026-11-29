@@ -95,7 +95,7 @@ build_autotools gnutls "$SRC/gnutls/gnutls" \
   --disable-cxx --disable-guile --disable-nls --disable-gtk-doc \
   --without-p11-kit --with-included-libtasn1 --with-included-unistring \
   --without-idn --without-brotli --without-zstd --without-tpm --without-tpm2 \
-  --disable-libdane --without-zlib
+  --disable-libdane --without-zlib --disable-gost
 
 echo "== freetype"
 cmake -S "$SRC/freetype" -B "$WORK/freetype-build" \
