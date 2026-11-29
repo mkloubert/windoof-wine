@@ -37,14 +37,23 @@ on:
         description: "Create a GitHub release when the build and checks pass"
         type: boolean
         default: true
+      runner:
+        description: "Where to build (self-hosted: your Mac, see README)"
+        type: choice
+        options:
+          - macos-15-intel
+          - self-hosted
+        default: macos-15-intel
 
 permissions:
   contents: write
 
 jobs:
   build:
-    # Last x86_64 macOS runner on GitHub (supported until about August 2027).
-    runs-on: self-hosted
+    # macos-15-intel: last x86_64 macOS runner on GitHub (until about August 2027).
+    # self-hosted: your own Mac (see README); on Apple Silicon the build runs
+    # through Rosetta.
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 300
     env:
       SOURCE_URL: ${{ inputs.source_url }}
@@ -58,10 +67,39 @@ jobs:
           [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "bad version: $VERSION"; exit 1; }
           [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 must be 64 lowercase hex chars"; exit 1; }
 
-      - name: Install build tools and libraries
+      - name: Prepare environment
         run: |
-          brew update
-          brew install bison flex pkgconf mingw-w64 freetype gnutls sdl2 molten-vk vulkan-headers
+          # Homebrew is only used for build tools (arm64 or x86_64 both work).
+          for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            [ -x "$b" ] && BREW_BIN="$b" && break
+          done
+          if [ -z "$BREW_BIN" ]; then
+            echo "error: Homebrew not found in /opt/homebrew or /usr/local"; exit 1
+          fi
+          echo "BREW_BIN=$BREW_BIN" >> "$GITHUB_ENV"
+          echo "$(dirname "$BREW_BIN")" >> "$GITHUB_PATH"
+          # The libraries and Wine are built as x86_64: on Apple Silicon through Rosetta.
+          if [ "$(uname -m)" = "arm64" ]; then
+            arch -x86_64 /usr/bin/true || { echo "error: Rosetta 2 is not installed"; exit 1; }
+            echo "X86=arch -x86_64" >> "$GITHUB_ENV"
+            echo "Apple Silicon: building through Rosetta"
+          else
+            echo "X86=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install build tools
+        run: |
+          FORMULAS="bison flex pkgconf mingw-w64 autoconf automake libtool cmake"
+          missing=""
+          for f in $FORMULAS; do
+            "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
+          done
+          if [ -z "$missing" ]; then
+            echo "all build tools are already installed"
+          else
+            echo "installing:$missing"
+            "$BREW_BIN" install $missing
+          fi
 
       - name: Download and check sources
         run: |
@@ -69,10 +107,10 @@ jobs:
           echo "$SOURCE_SHA256  sources.tar.gz" | shasum -a 256 -c -
 
       - name: Build
-        run: scripts/build.sh sources.tar.gz stage
+        run: $X86 /bin/bash scripts/build.sh sources.tar.gz stage
 
       - name: Verify
-        run: scripts/verify.sh stage/wine
+        run: $X86 /bin/bash scripts/verify.sh stage/wine
 
       - name: Package
         run: |
@@ -102,6 +140,7 @@ jobs:
           path: |
             stage/*.log
             stage/*.out
+            stage/deps-logs/
             stage/build-info.txt
             dist/
           if-no-files-found: ignore

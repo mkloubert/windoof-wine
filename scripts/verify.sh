@@ -18,7 +18,7 @@
 # verify.sh PREFIX
 #
 # Checks a built runtime (PREFIX = STAGE_DIR/wine) before it is released:
-#   1. self-contained: no Mach-O file refers to a Homebrew path
+#   1. self-contained: Mach-O files only refer to @rpath/... or macOS system paths
 #   2. winemac.so exports what DXMT needs (macdrv_functions or the single functions)
 #   3. smoke test: a new prefix can be created and `cmd /c ver` runs
 #      (with all Homebrew library paths hidden from dyld)
@@ -26,13 +26,13 @@
 set -eo pipefail
 
 PREFIX=$(realpath "$1")
-BREW=$(brew --prefix)
 fail=0
 
 echo "== 1. self-contained"
 while IFS= read -r -d '' f; do
   file "$f" | grep -q "Mach-O" || continue
-  bad=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E "^($BREW|/usr/local|/opt/homebrew)/" || true)
+  # Allowed: @rpath/@loader_path/@executable_path and macOS system paths.
+  bad=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE "^(@rpath|@loader_path|@executable_path)/|^/usr/lib/|^/System/" || true)
   if [ -n "$bad" ]; then
     echo "FAIL: ${f#"$PREFIX"/} uses: $bad"
     fail=1

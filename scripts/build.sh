@@ -22,19 +22,27 @@
 # installs a self-contained runtime into STAGE_DIR/wine:
 #
 #   STAGE_DIR/wine/bin/wine, bin/wineserver, ...
-#   STAGE_DIR/wine/lib/*.dylib                 bundled libraries (@rpath)
+#   STAGE_DIR/wine/lib/*.dylib                 bundled libraries (@rpath):
+#                                              gnutls, nettle, gmp, freetype, MoltenVK
 #   STAGE_DIR/wine/lib/wine/x86_64-unix/...    Wine unix modules
 #   STAGE_DIR/wine/share/wine/{mono,gecko}     Wine Mono and Gecko
 #
-# Needs: Xcode command line tools, Homebrew with
-#   bison flex pkgconf mingw-w64 freetype gnutls sdl2 molten-vk vulkan-headers
+# Needs: Xcode command line tools and these Homebrew *tools* (arm64 is fine,
+# no Homebrew libraries are used):
+#   bison flex pkgconf mingw-w64 autoconf automake libtool cmake
+# On Apple Silicon run it through Rosetta: arch -x86_64 /bin/bash build.sh ...
 
 set -eo pipefail  # no -u: macOS bash 3.2 treats empty arrays as unbound
 
 SRC_TARBALL=$(realpath "$1")
 STAGE=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
-BREW=$(brew --prefix)
+# Homebrew is only used for build tools. Do not call `brew` here: it refuses
+# to run under Rosetta on Apple Silicon. Just find its prefix.
+if [ -n "$BREW_PREFIX" ]; then BREW=$BREW_PREFIX
+elif [ -x /opt/homebrew/bin/brew ]; then BREW=/opt/homebrew
+else BREW=/usr/local
+fi
 JOBS=$(sysctl -n hw.ncpu)
 
 mkdir -p "$STAGE"
@@ -44,8 +52,12 @@ WORK=$(mktemp -d)
 echo "work dir: $WORK"
 
 # --- tools ------------------------------------------------------------------
-export PATH="$BREW/opt/bison/bin:$BREW/opt/flex/bin:$PATH"
+export PATH="$BREW/opt/bison/bin:$BREW/opt/flex/bin:$BREW/bin:$PATH"
 export MACOSX_DEPLOYMENT_TARGET=15.0
+export CC="clang -arch x86_64"
+export CXX="clang++ -arch x86_64"
+echo "uname -m: $(uname -m) (must be x86_64; on Apple Silicon use arch -x86_64)"
+[ "$(uname -m)" = "x86_64" ] || { echo "error: run this under x86_64 (arch -x86_64)" >&2; exit 1; }
 bison --version | head -1
 x86_64-w64-mingw32-gcc --version | head -1
 i686-w64-mingw32-gcc --version | head -1
@@ -60,8 +72,14 @@ if [ ! -x "$WINE_SRC/configure" ]; then
 fi
 echo "wine sources: $WINE_SRC"
 
-# --- bundled libraries (before configure, so Wine links against them) ---------
-"$HERE/bundle-deps.sh" "$PREFIX/lib" freetype gnutls sdl2 molten-vk
+# --- libraries: build as x86_64, then copy relocatable into wine/lib ---------
+# (before Wine's configure, so Wine links against the relocatable copies and
+#  records "@rpath/libfoo.N.dylib")
+DEPS="$WORK/deps"
+"$HERE/build-deps.sh" "$WINE_SRC/.." "$DEPS" "$STAGE/deps-logs"
+"$HERE/relocate-libs.sh" "$DEPS/lib" "$PREFIX/lib"
+mkdir -p "$PREFIX/share/vulkan"
+cp -R "$DEPS/share/vulkan/icd.d" "$PREFIX/share/vulkan/"
 
 # --- configure ----------------------------------------------------------------
 # -headerpad_max_install_names: leave room to change paths later.
@@ -70,9 +88,10 @@ echo "wine sources: $WINE_SRC"
 #   lib/wine/x86_64-unix/*.so   -> @loader_path/../..   = wine/lib
 RPATHS="-Wl,-rpath,@loader_path/../lib -Wl,-rpath,@loader_path/../.."
 export LDFLAGS="-L$PREFIX/lib -Wl,-headerpad_max_install_names $RPATHS"
-export CPPFLAGS="-I$BREW/include -I$BREW/opt/vulkan-headers/include"
+export CPPFLAGS="-I$DEPS/include"
 export CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-deprecated-declarations -Wno-incompatible-pointer-types -Wno-int-conversion"
-export PKG_CONFIG_PATH="$BREW/opt/freetype/lib/pkgconfig:$BREW/opt/gnutls/lib/pkgconfig:$BREW/opt/sdl2/lib/pkgconfig"
+export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
 
 mkdir -p "$WORK/build"
 cd "$WORK/build"
@@ -86,7 +105,7 @@ cd "$WORK/build"
   --with-gnutls \
   --with-opencl \
   --with-opengl \
-  --with-sdl \
+  --without-sdl \
   --with-vulkan \
   --without-alsa \
   --without-capi \
@@ -111,7 +130,7 @@ cd "$WORK/build"
   2>&1 | tee "$STAGE/configure.out"
 
 # Stop early if a library we need was not found.
-for need in "freetype" "gnutls" "SDL2" ; do
+for need in "freetype" "gnutls" "MoltenVK" ; do
   if grep -qi "$need.*not found" "$STAGE/configure.out"; then
     echo "error: configure did not find $need (see configure.out / config.log)" >&2
     cp config.log "$STAGE/config.log" || true
