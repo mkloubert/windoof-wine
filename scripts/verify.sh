@@ -25,6 +25,7 @@
 #   4. GStreamer: winegstreamer was built, and the bundled GStreamer finds its
 #      own plugins (MP4 demuxer, H.264/AAC decoders, deinterlace, ...) without
 #      any env variables, and no library they link to is missing
+#   5. SDL2: winebus.so (game controllers) loads our bundled SDL2
 
 set -eo pipefail
 
@@ -164,6 +165,22 @@ if [ -n "$missing" ]; then
 else
   echo "ok: all GStreamer libraries are there"
 fi
+
+echo "== 5. SDL2 (game controllers)"
+# winebus.so loads SDL2 at run time with dlopen(); the name must point to
+# our bundled copy (@rpath/...), and that file must exist.
+WINEBUS="$PREFIX/lib/wine/x86_64-unix/winebus.so"
+sdl=$(strings "$WINEBUS" 2>/dev/null | grep -E 'libSDL2[^ ]*\.dylib' | head -1)
+case "$sdl" in
+  @rpath/*)
+    if [ -e "$PREFIX/lib/${sdl#@rpath/}" ]; then
+      echo "ok: winebus uses $sdl"
+    else
+      echo "FAIL: winebus wants $sdl, but it is not in wine/lib"; fail=1
+    fi ;;
+  "") echo "FAIL: winebus.so was built without SDL2"; fail=1 ;;
+  *) echo "FAIL: winebus loads SDL2 from $sdl (not bundled)"; fail=1 ;;
+esac
 
 if [ $fail -ne 0 ]; then
   echo "VERIFY FAILED"

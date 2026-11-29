@@ -13,7 +13,9 @@ does this. Upstream Wine does not.
   new WoW64 mode (64-bit and 32-bit Windows programs).
 - All libraries it needs (`lib/*.dylib`), built as x86_64: gmp and
   freetype (from the CrossOver tarball), nettle 3.10.2, libtasn1 4.21.0 and gnutls 3.8.14
-  (official releases, checksums pinned), and MoltenVK (official release).
+  (official releases, checksums pinned), SDL2 2.32.10 for game controllers
+  (official release, GPG signature checked, checksum pinned), and MoltenVK
+  (official release).
 - GStreamer 1.28.9 with GLib and FFmpeg (libav), from the official macOS
   packages of gstreamer.freedesktop.org (only the LGPL parts, checksums
   pinned). Wine needs it to play videos (game intros, cut scenes) through
@@ -28,8 +30,9 @@ Homebrew or an installed GStreamer.
 
 Every build is checked before it is published (`scripts/verify.sh`):
 no Homebrew paths are left, `winemac.so` exports the DXMT functions, a
-new prefix runs `cmd /c ver`, and the bundled GStreamer finds its own MP4,
-H.264 and AAC plugins.
+new prefix runs `cmd /c ver`, the bundled GStreamer finds its own MP4,
+H.264 and AAC plugins, and `winebus.so` (game controllers) loads the bundled
+SDL2.
 
 ## Make a new build
 
@@ -70,7 +73,7 @@ If it fails, open the run, download the artifact `build-<version>`
 
 Choose `runner: self-hosted` when you start the workflow. On Apple Silicon
 the build runs through Rosetta 2. Homebrew is only used for build **tools**
-(your normal arm64 Homebrew is fine). All libraries (gmp, nettle, libtasn1, gnutls,
+(your normal arm64 Homebrew is fine). All libraries (gmp, nettle, libtasn1, gnutls, SDL2,
 freetype) are built as x86_64 during the build, and MoltenVK comes from its
 official universal release.
 

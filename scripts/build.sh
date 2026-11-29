@@ -23,7 +23,7 @@
 #
 #   STAGE_DIR/wine/bin/wine, bin/wineserver, ...
 #   STAGE_DIR/wine/lib/*.dylib                 bundled libraries (@rpath):
-#                                              gnutls, nettle, gmp, freetype, MoltenVK,
+#                                              gnutls, nettle, gmp, freetype, MoltenVK, SDL2,
 #                                              GStreamer + GLib + FFmpeg (video playback)
 #   STAGE_DIR/wine/lib/gstreamer-1.0/          GStreamer plugins
 #   STAGE_DIR/wine/lib/wine/x86_64-unix/...    Wine unix modules
@@ -92,6 +92,8 @@ done
 DEPS="$WORK/deps"
 "$HERE/build-deps.sh" "$WINE_SRC/.." "$DEPS" "$STAGE/deps-logs"
 "$HERE/relocate-libs.sh" "$DEPS/lib" "$PREFIX/lib"
+# configure links a test program with -lSDL2.
+ln -sf libSDL2-2.0.0.dylib "$PREFIX/lib/libSDL2.dylib"
 mkdir -p "$PREFIX/share/vulkan"
 cp -R "$DEPS/share/vulkan/icd.d" "$PREFIX/share/vulkan/"
 # GStreamer (official macOS packages, unpacked only) for winegstreamer:
@@ -118,6 +120,8 @@ export FREETYPE_CFLAGS="-I$DEPS/include/freetype2"
 export FREETYPE_LIBS="-L$PREFIX/lib -lfreetype"
 export GNUTLS_CFLAGS="-I$DEPS/include"
 export GNUTLS_LIBS="-L$PREFIX/lib -lgnutls"
+export SDL2_CFLAGS="-I$DEPS/include/SDL2"
+export SDL2_LIBS="-L$PREFIX/lib -lSDL2"
 export GSTREAMER_CFLAGS="-I$GST/include/gstreamer-1.0 -I$GST/include/glib-2.0 -I$GST/lib/glib-2.0/include -I$GST/include"
 export GSTREAMER_LIBS="-L$PREFIX/lib -lgstreamer-1.0 -lgstvideo-1.0 -lgstaudio-1.0 -lgsttag-1.0 -lgstbase-1.0 -lgobject-2.0 -lglib-2.0"
 
@@ -135,7 +139,7 @@ cd "$WORK/build"
   --with-gnutls \
   --with-gstreamer \
   --with-opencl \
-  --without-sdl \
+  --with-sdl \
   --with-vulkan \
   --without-alsa \
   --without-capi \
@@ -159,7 +163,7 @@ cd "$WORK/build"
   2>&1 | tee "$STAGE/configure.out"
 
 # Stop early if a library we need was not found.
-for need in "freetype" "gnutls" "gstreamer" "MoltenVK" ; do
+for need in "freetype" "gnutls" "gstreamer" "SDL2" "MoltenVK" ; do
   if grep -qi "$need.*not found" "$STAGE/configure.out"; then
     echo "error: configure did not find $need (see configure.out / config.log)" >&2
     cp config.log "$STAGE/config.log" || true

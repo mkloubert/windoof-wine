@@ -20,7 +20,7 @@
 # Builds the libraries Wine needs as x86_64, from the sources that come with
 # the CrossOver FOSS tarball (SOURCES_DIR = .../sources):
 #   gmp, freetype (from the CrossOver tarball),
-#   nettle, libtasn1 and gnutls (official releases, see below)
+#   nettle, libtasn1, gnutls and SDL2 (official releases, see below)
 # and adds MoltenVK (official universal release). Everything is installed
 # into DEPS_PREFIX. No Homebrew libraries are used, only Homebrew tools
 # (autoconf, cmake, ...), which may be arm64.
@@ -48,6 +48,11 @@ LIBTASN1_SHA256="1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc8
 # gnutls comes from the official release (signature checked by hand).
 GNUTLS_URL="https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz"
 GNUTLS_SHA256="7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a"
+# SDL2 for game controllers (winebus.sys). GPG signature by Sam Lantinga
+# (key 1528635D8053A57F77D1E08630A59377A7763BE6) checked by hand.
+SDL2_VERSION="2.32.10"
+SDL2_URL="https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VERSION/SDL2-$SDL2_VERSION.tar.gz"
+SDL2_SHA256="5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
 MOLTENVK_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar"
 MOLTENVK_SHA256="f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"
 
@@ -143,6 +148,24 @@ cmake --build "$WORK/freetype-build" -j"$JOBS" > "$LOGS/freetype-make.log" 2>&1 
   fail_log "freetype build" "$LOGS/freetype-make.log"
 cmake --install "$WORK/freetype-build" > "$LOGS/freetype-install.log" 2>&1 ||
   fail_log "freetype install" "$LOGS/freetype-install.log"
+
+echo "== SDL2"
+curl -fsSL -o "$WORK/sdl2.tar.gz" "$SDL2_URL"
+echo "$SDL2_SHA256  $WORK/sdl2.tar.gz" | shasum -a 256 -c -
+tar -xzf "$WORK/sdl2.tar.gz" -C "$WORK"
+cmake -S "$WORK/SDL2-$SDL2_VERSION" -B "$WORK/sdl2-build" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+  -DCMAKE_INSTALL_PREFIX="$DEPS" \
+  -DCMAKE_INSTALL_NAME_DIR="$DEPS/lib" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-headerpad_max_install_names" \
+  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF \
+  > "$LOGS/sdl2-configure.log" 2>&1 || fail_log "SDL2 configure" "$LOGS/sdl2-configure.log"
+cmake --build "$WORK/sdl2-build" -j"$JOBS" > "$LOGS/sdl2-make.log" 2>&1 ||
+  fail_log "SDL2 build" "$LOGS/sdl2-make.log"
+cmake --install "$WORK/sdl2-build" > "$LOGS/sdl2-install.log" 2>&1 ||
+  fail_log "SDL2 install" "$LOGS/sdl2-install.log"
+[ -f "$DEPS/lib/libSDL2-2.0.0.dylib" ] || { echo "error: libSDL2-2.0.0.dylib was not built" >&2; exit 1; }
 
 echo "== MoltenVK"
 curl -fsSL -o "$WORK/moltenvk.tar" "$MOLTENVK_URL"
