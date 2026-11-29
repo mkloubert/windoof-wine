@@ -154,6 +154,7 @@ for f in "$PREFIX"/lib/gstreamer-1.0/*.dylib "$PREFIX"/lib/lib*.dylib; do
   [ -L "$f" ] && continue
   while read -r ref; do
     case "$ref" in
+      "@rpath/${f##*/}") ;;  # the file's own install name
       @rpath/*) [ -e "$PREFIX/lib/${ref#@rpath/}" ] || missing="$missing ${f##*/}->${ref#@rpath/}" ;;
     esac
   done < <(otool -L "$f" | grep -E '^[[:space:]]' | awk '{print $1}')

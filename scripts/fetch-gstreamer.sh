@@ -112,6 +112,31 @@ find "$OUT/lib" "$OUT/libexec" "$OUT/bin" -type f -print0 |
       lipo -thin x86_64 "$f" -output "$f.thin" && mv "$f.thin" "$f"
     fi
   done
+# Drop libraries and plugins that link to a library we did not take (for
+# example WebRTC parts that need libnice from the "net" package). Repeat
+# until nothing changes, because a dropped library can break others.
+while :; do
+  dropped=0
+  for f in "$OUT"/lib/*.dylib "$OUT"/lib/gstreamer-1.0/*.dylib; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    self=${f##*/}
+    while read -r ref; do
+      case "$ref" in @rpath/*|/Library/Frameworks/GStreamer.framework/*) ;; *) continue ;; esac
+      leaf=${ref##*/}
+      [ "$leaf" = "$self" ] && continue
+      if [ ! -e "$OUT/lib/$leaf" ]; then
+        echo "dropped: $self (needs $leaf)"
+        rm -f "$f"
+        dropped=1
+        break
+      fi
+    done < <(otool -L "$f" | grep -E '^[[:space:]]' | awk '{print $1}')
+  done
+  [ "$dropped" = 1 ] || break
+done
+# Remove symlinks that point to dropped files.
+find "$OUT/lib" -type l ! -exec test -e {} \; -delete
+
 # Static libraries and libtool files are not needed.
 find "$OUT/lib" \( -name '*.a' -o -name '*.la' \) -delete
 
