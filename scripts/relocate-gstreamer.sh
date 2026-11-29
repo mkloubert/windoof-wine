@@ -33,12 +33,18 @@ mkdir -p "$PREFIX/lib/gstreamer-1.0" "$PREFIX/libexec/gstreamer-1.0"
 PREFIX=$(realpath "$PREFIX")
 
 # Never overwrite a library that relocate-libs.sh already put there
-# (for example zlib or libintl from our own build).
+# (for example freetype from our own build).
+# MANIFEST lists every file in lib/ that came from GStreamer, so that
+# repack-gstreamer.sh can remove exactly these files later.
+MANIFEST="$PREFIX/share/windoof/gstreamer-libs.txt"
+mkdir -p "${MANIFEST%/*}"
+: > "$MANIFEST"
 for f in "$GST"/lib/*.dylib; do
-  [ -e "$f" ] || continue
+  [ -e "$f" ] || [ -L "$f" ] || continue
   name=${f##*/}
-  [ -e "$PREFIX/lib/$name" ] && continue
+  [ -e "$PREFIX/lib/$name" ] || [ -L "$PREFIX/lib/$name" ] && continue
   cp -P "$f" "$PREFIX/lib/$name"
+  echo "$name" >> "$MANIFEST"
 done
 cp -P "$GST"/lib/gstreamer-1.0/*.dylib "$PREFIX/lib/gstreamer-1.0/"
 cp "$GST/libexec/gstreamer-1.0/gst-plugin-scanner" "$PREFIX/libexec/gstreamer-1.0/"

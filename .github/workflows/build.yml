@@ -18,18 +18,33 @@
 # sources and publishes it as a GitHub release.
 #
 # Start it by hand: Actions -> "Build Wine" -> "Run workflow".
+#
+# mode "build":  build Wine from source_url (1-2 hours).
+# mode "repack": take the release base_release of this repo and only replace
+#                its GStreamer (minutes). Use it when only fetch-gstreamer.sh
+#                or relocate-gstreamer.sh changed, not Wine or patches/.
 
 name: Build Wine
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "build: build Wine from the sources; repack: only replace GStreamer in base_release"
+        type: choice
+        options:
+          - build
+          - repack
+        default: build
       source_url:
-        description: "URL of crossover-sources-<version>.tar.gz"
-        required: true
+        description: "build: URL of crossover-sources-<version>.tar.gz"
+        required: false
       source_sha256:
-        description: "SHA-256 of that file (shasum -a 256 <file>)"
-        required: true
+        description: "build: SHA-256 of that file (shasum -a 256 <file>)"
+        required: false
+      base_release:
+        description: "repack: release tag of this repo to start from, e.g. cx26.3.0-3"
+        required: false
       version:
         description: "Release tag, e.g. cx26.3.0-1 (the -1 counts your own rebuilds)"
         required: true
@@ -56,8 +71,10 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 300
     env:
+      MODE: ${{ inputs.mode }}
       SOURCE_URL: ${{ inputs.source_url }}
       SOURCE_SHA256: ${{ inputs.source_sha256 }}
+      BASE_RELEASE: ${{ inputs.base_release }}
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +82,13 @@ jobs:
       - name: Check inputs
         run: |
           [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "bad version: $VERSION"; exit 1; }
-          [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "sha256 must be 64 lowercase hex chars"; exit 1; }
+          if [ "$MODE" = "build" ]; then
+            [ -n "$SOURCE_URL" ] || { echo "build: source_url is missing"; exit 1; }
+            [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "build: sha256 must be 64 lowercase hex chars"; exit 1; }
+          else
+            [[ "$BASE_RELEASE" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "repack: bad base_release: $BASE_RELEASE"; exit 1; }
+            [ "$BASE_RELEASE" != "$VERSION" ] || { echo "repack: version must differ from base_release"; exit 1; }
+          fi
 
       - name: Prepare environment
         run: |
@@ -89,8 +112,12 @@ jobs:
 
       - name: Install build tools
         run: |
-          # gh is needed by the "Publish release" step.
-          FORMULAS="bison flex pkgconf mingw-w64 autoconf automake libtool cmake gh"
+          # gh is needed by the "Publish release" step (and by repack).
+          if [ "$MODE" = "build" ]; then
+            FORMULAS="bison flex pkgconf mingw-w64 autoconf automake libtool cmake gh"
+          else
+            FORMULAS="gh"
+          fi
           missing=""
           for f in $FORMULAS; do
             "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
@@ -103,12 +130,24 @@ jobs:
           fi
 
       - name: Download and check sources
+        if: ${{ inputs.mode == 'build' }}
         run: |
           curl -fL --retry 3 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" -o sources.tar.gz "$SOURCE_URL"
           echo "$SOURCE_SHA256  sources.tar.gz" | shasum -a 256 -c -
 
       - name: Build
+        if: ${{ inputs.mode == 'build' }}
         run: $X86 /bin/bash scripts/build.sh sources.tar.gz stage
+
+      - name: Repack (replace GStreamer only)
+        if: ${{ inputs.mode == 'repack' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p base
+          gh release download "$BASE_RELEASE" --repo "$GITHUB_REPOSITORY" -D base -p '*.tar.xz' -p '*.tar.xz.sha256'
+          (cd base && shasum -a 256 -c ./*.sha256)
+          $X86 /bin/bash scripts/repack-gstreamer.sh base/*.tar.xz stage
 
       - name: Verify
         run: $X86 /bin/bash scripts/verify.sh stage/wine
@@ -121,7 +160,11 @@ jobs:
           (cd dist && shasum -a 256 "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
           cat dist/*.sha256
           {
-            echo "Self-contained Wine runtime for windoof, built from the CrossOver FOSS sources."
+            if [ "$MODE" = "build" ]; then
+              echo "Self-contained Wine runtime for windoof, built from the CrossOver FOSS sources."
+            else
+              echo "Self-contained Wine runtime for windoof: $BASE_RELEASE with a new GStreamer (Wine itself unchanged)."
+            fi
             echo
             echo '```'
             cat stage/build-info.txt
@@ -130,7 +173,11 @@ jobs:
             echo
             echo "Index entry: root = \"wine\", wine_bin = \"bin/wine\", wineserver_bin = \"bin/wineserver\"."
             echo
-            echo "Wine is licensed under the LGPL 2.1 or later. Source: $SOURCE_URL"
+            if [ "$MODE" = "build" ]; then
+              echo "Wine is licensed under the LGPL 2.1 or later. Source: $SOURCE_URL"
+            else
+              echo "Wine is licensed under the LGPL 2.1 or later. Sources: see the release notes of $BASE_RELEASE."
+            fi
             echo
             echo "Includes GStreamer from the official macOS packages (LGPL parts only)."
             echo "Source: https://gstreamer.freedesktop.org/src/"

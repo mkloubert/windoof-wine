@@ -17,8 +17,9 @@
 
 # repack-gstreamer.sh OLD_ARCHIVE STAGE_DIR
 #
-# Takes a released runtime (windoof-wine-*.tar.xz), adds the GStreamer parts
-# that fetch-gstreamer.sh selects now, and writes the result to STAGE_DIR/wine.
+# Takes a released runtime (windoof-wine-*.tar.xz), replaces its GStreamer
+# with what fetch-gstreamer.sh selects now, and writes the result to
+# STAGE_DIR/wine.
 # Wine itself is not built again, so this takes minutes instead of hours.
 # Use it only when Wine and its configure options did not change.
 #
@@ -43,11 +44,38 @@ tar -xJf "$OLD" -C "$STAGE"
 
 WORK=$(mktemp -d)
 "$HERE/fetch-gstreamer.sh" "$WORK/gst"
-"$HERE/relocate-gstreamer.sh" "$WORK/gst" "$STAGE/wine"
+
+# Remove the old GStreamer first, so that new versions really replace it.
+P="$STAGE/wine"
+rm -rf "$P/lib/gstreamer-1.0" "$P/libexec/gstreamer-1.0"
+MANIFEST="$P/share/windoof/gstreamer-libs.txt"
+removed=0
+if [ -f "$MANIFEST" ]; then
+  while read -r name; do
+    case "$name" in ""|*/*) continue ;; esac
+    rm -f "$P/lib/$name" && removed=$((removed + 1))
+  done < "$MANIFEST"
+else
+  # Older archives have no manifest: remove every library that the new
+  # GStreamer brings too, except the ones from build-deps.sh.
+  for f in "$WORK"/gst/lib/*.dylib; do
+    name=${f##*/}
+    case "$name" in
+      libgmp*|libnettle*|libhogweed*|libtasn1*|libgnutls*|libfreetype*|libMoltenVK*) continue ;;
+    esac
+    if [ -e "$P/lib/$name" ] || [ -L "$P/lib/$name" ]; then
+      rm -f "$P/lib/$name"
+      removed=$((removed + 1))
+    fi
+  done
+fi
+echo "old GStreamer libraries removed: $removed"
+
+"$HERE/relocate-gstreamer.sh" "$WORK/gst" "$P"
 rm -rf "$WORK"
 
 {
-  echo "repacked from: $(basename "$OLD")"
+  echo "repacked from: ${BASE_RELEASE:-$(basename "$OLD")}"
   echo "old archive sha256: $(shasum -a 256 "$OLD" | awk '{print $1}')"
   echo "wine: $("$STAGE/wine/bin/wine" --version 2>/dev/null || echo unknown)"
   echo "gstreamer: $(sed -n 's/^GST_VERSION="\(.*\)"/\1/p' "$HERE/fetch-gstreamer.sh") (official macOS packages, LGPL parts only)"

@@ -42,10 +42,26 @@ H.264 and AAC plugins.
 4. Actions → **Build Wine** → **Run workflow**, and fill in:
    - `source_url`: the URL of the tarball
    - `source_sha256`: its SHA-256
+   - `mode`: `build`
    - `version`: for example `cx26.3.0-1`
 5. A build takes about 1–2 hours (it downloads about 1 GB of GStreamer
    packages and needs about 5 GB of free disk space). When it passes, a release with
    `windoof-wine-<version>-x86_64.tar.xz` and its `.sha256` is created.
+
+### Only replace GStreamer (repack, a few minutes)
+
+When only the GStreamer parts changed (`scripts/fetch-gstreamer.sh` or
+`scripts/relocate-gstreamer.sh`), Wine does not have to be built again:
+
+- `mode`: `repack`
+- `base_release`: an existing release of this repo, for example `cx26.3.0-4`
+- `version`: the new tag, for example `cx26.3.0-5`
+- `source_url` and `source_sha256` stay empty
+
+The workflow downloads the base archive (and checks its `.sha256`), replaces
+its GStreamer, runs `scripts/verify.sh` and publishes the new release. Wine,
+its libraries and `patches/` come unchanged from the base release. After a
+change to Wine, to `patches/` or to `build.sh`, use `mode: build`.
 
 If it fails, open the run, download the artifact `build-<version>`
 (`configure.out`, `config.log`, `make.log`, ...).
