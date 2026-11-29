@@ -109,6 +109,14 @@ jobs:
           if [ -z "$missing" ]; then
             echo "all build tools are already installed"
           else
+            # The runner often runs as its own user that may read Homebrew but
+            # not change it. Then the owner of Homebrew installs them once.
+            if [ ! -w "$BREW_PREFIX/var/homebrew" ]; then
+              echo "error: these build tools are missing:$missing"
+              echo "This user ($(id -un)) cannot install into Homebrew. Run once as the Homebrew owner:"
+              echo "  brew install$missing"
+              exit 1
+            fi
             echo "installing:$missing"
             $BREW_RUN "$BREW_BIN" install $missing
           fi

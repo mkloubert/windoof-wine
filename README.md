@@ -141,7 +141,7 @@ kosmickrisp/share/licenses/                             license texts
 
   ```sh
   softwareupdate --install-rosetta --agree-to-license
-  brew install meson ninja cmake bison flex pkgconf llvm libclc spirv-llvm-translator spirv-tools gh
+  brew install meson ninja cmake bison flex pkgconf python llvm libclc spirv-llvm-translator spirv-tools gh
   ```
 
   llvm and the SPIR-V tools are only used to build Mesa's CL compilers
