@@ -12,7 +12,7 @@ does this. Upstream Wine does not.
 - Wine for macOS x86_64 (runs through Rosetta 2 on Apple Silicon),
   new WoW64 mode (64-bit and 32-bit Windows programs).
 - All libraries it needs (`lib/*.dylib`), built as x86_64: gmp and
-  freetype (from the CrossOver tarball), nettle 3.10.2 and gnutls 3.8.14
+  freetype (from the CrossOver tarball), nettle 3.10.2, libtasn1 4.21.0 and gnutls 3.8.14
   (official releases, checksums pinned), and MoltenVK (official release). Paths are relative (`@rpath`), so the
   archive works on any Mac without Homebrew.
 - Wine Mono and Wine Gecko, so new prefixes do not ask to download them.
@@ -43,7 +43,7 @@ If it fails, open the run, download the artifact `build-<version>`
 
 Choose `runner: self-hosted` when you start the workflow. On Apple Silicon
 the build runs through Rosetta 2. Homebrew is only used for build **tools**
-(your normal arm64 Homebrew is fine). All libraries (gmp, nettle, gnutls,
+(your normal arm64 Homebrew is fine). All libraries (gmp, nettle, libtasn1, gnutls,
 freetype) are built as x86_64 during the build, and MoltenVK comes from its
 official universal release.
 

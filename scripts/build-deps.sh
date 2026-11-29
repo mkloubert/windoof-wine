@@ -20,7 +20,7 @@
 # Builds the libraries Wine needs as x86_64, from the sources that come with
 # the CrossOver FOSS tarball (SOURCES_DIR = .../sources):
 #   gmp, freetype (from the CrossOver tarball),
-#   nettle and gnutls (official releases, see below)
+#   nettle, libtasn1 and gnutls (official releases, see below)
 # and adds MoltenVK (official universal release). Everything is installed
 # into DEPS_PREFIX. No Homebrew libraries are used, only Homebrew tools
 # (autoconf, cmake, ...), which may be arm64.
@@ -40,6 +40,9 @@ WORK=$(mktemp -d)
 # so nettle comes from GNU (signature checked by hand, sha256 pinned here).
 NETTLE_URL="https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz"
 NETTLE_SHA256="fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5"
+# gnutls 3.8.14 no longer bundles libtasn1, so it comes from GNU too.
+LIBTASN1_URL="https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz"
+LIBTASN1_SHA256="1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87"
 # The gnutls copy in the CrossOver tarball is made for CodeWeavers' own build
 # system (its internal crypto backend is not linked by a normal build), so
 # gnutls comes from the official release (signature checked by hand).
@@ -96,13 +99,18 @@ build_autotools nettle "$WORK/nettle-3.10.2" \
   --disable-documentation --disable-openssl --disable-assembler \
   --with-include-path="$DEPS/include" --with-lib-path="$DEPS/lib"
 
+curl -fsSL -o "$WORK/libtasn1.tar.gz" "$LIBTASN1_URL"
+echo "$LIBTASN1_SHA256  $WORK/libtasn1.tar.gz" | shasum -a 256 -c -
+tar -xzf "$WORK/libtasn1.tar.gz" -C "$WORK"
+build_autotools libtasn1 "$WORK/libtasn1-4.21.0" --disable-doc --disable-gtk-doc --disable-valgrind-tests
+
 curl -fsSL -o "$WORK/gnutls.tar.xz" "$GNUTLS_URL"
 echo "$GNUTLS_SHA256  $WORK/gnutls.tar.xz" | shasum -a 256 -c -
 tar -xJf "$WORK/gnutls.tar.xz" -C "$WORK"
 build_autotools gnutls "$WORK/gnutls-3.8.14" \
   --disable-doc --disable-manpages --disable-tests --disable-tools \
   --disable-cxx --disable-guile --disable-nls --disable-gtk-doc \
-  --without-p11-kit --with-included-libtasn1 --with-included-unistring \
+  --without-p11-kit --with-included-unistring \
   --without-idn --without-brotli --without-zstd --without-tpm --without-tpm2 \
   --disable-libdane --without-zlib --disable-gost
 
