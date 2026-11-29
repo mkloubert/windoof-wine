@@ -31,7 +31,7 @@ new prefix runs `cmd /c ver`.
 4. Actions → **Build Wine** → **Run workflow**, and fill in:
    - `source_url`: the URL of the tarball
    - `source_sha256`: its SHA-256
-   - `version`: for example `cx25.1.1-1`
+   - `version`: for example `cx26.3.0-1`
 5. A build takes about 1–2 hours. When it passes, a release with
    `windoof-wine-<version>-x86_64.tar.xz` and its `.sha256` is created.
 
@@ -44,8 +44,8 @@ In `index/index.toml` of windoof:
 
 ```toml
 [[runtime]]
-id = "windoof-wine-cx25.1.1-1"
-url = "https://github.com/mkloubert/windoof-wine/releases/download/cx25.1.1-1/windoof-wine-cx25.1.1-1-x86_64.tar.xz"
+id = "windoof-wine-cx26.3.0-1"
+url = "https://github.com/mkloubert/windoof-wine/releases/download/cx26.3.0-1/windoof-wine-cx26.3.0-1-x86_64.tar.xz"
 sha256 = "<from the .sha256 file>"
 root = "wine"
 wine_bin = "bin/wine"
@@ -54,7 +54,7 @@ arch = "x86_64"
 default = true
 
 [runtime.capabilities]
-wine_base = "cx25.1.1"
+wine_base = "cx26.3.0"
 wow64_new = true
 backends = ["wined3d", "dxmt"]
 requires_rosetta = true

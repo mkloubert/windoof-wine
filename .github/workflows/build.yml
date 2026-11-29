@@ -31,7 +31,7 @@ on:
         description: "SHA-256 of that file (shasum -a 256 <file>)"
         required: true
       version:
-        description: "Release tag, e.g. cx25.1.1-1 (the -1 counts your own rebuilds)"
+        description: "Release tag, e.g. cx26.3.0-1 (the -1 counts your own rebuilds)"
         required: true
       publish:
         description: "Create a GitHub release when the build and checks pass"

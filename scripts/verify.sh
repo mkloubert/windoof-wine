@@ -19,7 +19,7 @@
 #
 # Checks a built runtime (PREFIX = STAGE_DIR/wine) before it is released:
 #   1. self-contained: no Mach-O file refers to a Homebrew path
-#   2. winemac.so exports the functions DXMT needs
+#   2. winemac.so exports what DXMT needs (macdrv_functions or the single functions)
 #   3. smoke test: a new prefix can be created and `cmd /c ver` runs
 #      (with all Homebrew library paths hidden from dyld)
 
@@ -41,16 +41,23 @@ done < <(find "$PREFIX" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib'
 [ $fail -eq 0 ] && echo "ok"
 
 echo "== 2. DXMT symbols in winemac.so"
+# DXMT (src/winemetal/unix/winemetal_unix.c) first looks up the table
+# "macdrv_functions" (CrossOver exports it), else the single functions.
 MACDRV="$PREFIX/lib/wine/x86_64-unix/winemac.so"
-for sym in macdrv_create_metal_device macdrv_release_metal_device macdrv_get_client_cocoa_view \
-           macdrv_view_create_metal_view macdrv_view_get_metal_layer macdrv_view_release_metal_view; do
-  if nm -gU "$MACDRV" | grep -q "_$sym\$"; then
-    echo "ok: $sym"
-  else
-    echo "FAIL: $sym is not exported by winemac.so (DXMT will not work)"
-    fail=1
-  fi
-done
+exports=$(nm -gU "$MACDRV" | awk '{print $NF}')
+if echo "$exports" | grep -qx "_macdrv_functions"; then
+  echo "ok: macdrv_functions"
+else
+  for sym in get_win_data release_win_data macdrv_view_create_metal_view \
+             macdrv_view_get_metal_layer macdrv_view_release_metal_view; do
+    if echo "$exports" | grep -qx "_$sym"; then
+      echo "ok: $sym"
+    else
+      echo "FAIL: winemac.so exports neither macdrv_functions nor $sym (DXMT will not work)"
+      fail=1
+    fi
+  done
+fi
 
 echo "== 3. smoke test"
 TP=$(mktemp -d)/prefix
