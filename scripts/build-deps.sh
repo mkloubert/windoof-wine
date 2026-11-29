@@ -19,7 +19,8 @@
 #
 # Builds the libraries Wine needs as x86_64, from the sources that come with
 # the CrossOver FOSS tarball (SOURCES_DIR = .../sources):
-#   gmp -> nettle (from GNU, see below) -> gnutls, and freetype
+#   gmp, freetype (from the CrossOver tarball),
+#   nettle and gnutls (official releases, see below)
 # and adds MoltenVK (official universal release). Everything is installed
 # into DEPS_PREFIX. No Homebrew libraries are used, only Homebrew tools
 # (autoconf, cmake, ...), which may be arm64.
@@ -39,6 +40,11 @@ WORK=$(mktemp -d)
 # so nettle comes from GNU (signature checked by hand, sha256 pinned here).
 NETTLE_URL="https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz"
 NETTLE_SHA256="fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5"
+# The gnutls copy in the CrossOver tarball is made for CodeWeavers' own build
+# system (its internal crypto backend is not linked by a normal build), so
+# gnutls comes from the official release (signature checked by hand).
+GNUTLS_URL="https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz"
+GNUTLS_SHA256="7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a"
 MOLTENVK_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar"
 MOLTENVK_SHA256="f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"
 
@@ -90,19 +96,15 @@ build_autotools nettle "$WORK/nettle-3.10.2" \
   --disable-documentation --disable-openssl --disable-assembler \
   --with-include-path="$DEPS/include" --with-lib-path="$DEPS/lib"
 
-# The CrossOver copy of gnutls finds nettle but does not put it on the link
-# line of libgnutls (CrossOver's own build passes it in). So pass the
-# libraries explicitly, also via LIBS.
-build_autotools gnutls "$SRC/gnutls/gnutls" \
+curl -fsSL -o "$WORK/gnutls.tar.xz" "$GNUTLS_URL"
+echo "$GNUTLS_SHA256  $WORK/gnutls.tar.xz" | shasum -a 256 -c -
+tar -xJf "$WORK/gnutls.tar.xz" -C "$WORK"
+build_autotools gnutls "$WORK/gnutls-3.8.14" \
   --disable-doc --disable-manpages --disable-tests --disable-tools \
   --disable-cxx --disable-guile --disable-nls --disable-gtk-doc \
   --without-p11-kit --with-included-libtasn1 --with-included-unistring \
   --without-idn --without-brotli --without-zstd --without-tpm --without-tpm2 \
-  --disable-libdane --without-zlib --disable-gost \
-  NETTLE_CFLAGS="-I$DEPS/include" NETTLE_LIBS="-L$DEPS/lib -lnettle" \
-  HOGWEED_CFLAGS="-I$DEPS/include" HOGWEED_LIBS="-L$DEPS/lib -lhogweed" \
-  GMP_CFLAGS="-I$DEPS/include" GMP_LIBS="-L$DEPS/lib -lgmp" \
-  LIBS="-L$DEPS/lib -lhogweed -lnettle -lgmp"
+  --disable-libdane --without-zlib --disable-gost
 
 echo "== freetype"
 cmake -S "$SRC/freetype" -B "$WORK/freetype-build" \
