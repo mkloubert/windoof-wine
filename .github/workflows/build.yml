@@ -44,7 +44,7 @@ permissions:
 jobs:
   build:
     # Last x86_64 macOS runner on GitHub (supported until about August 2027).
-    runs-on: macos-15-intel
+    runs-on: self-hosted
     timeout-minutes: 300
     env:
       SOURCE_URL: ${{ inputs.source_url }}
