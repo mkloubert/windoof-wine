@@ -13,13 +13,21 @@ does this. Upstream Wine does not.
   new WoW64 mode (64-bit and 32-bit Windows programs).
 - All libraries it needs (`lib/*.dylib`), built as x86_64: gmp and
   freetype (from the CrossOver tarball), nettle 3.10.2, libtasn1 4.21.0 and gnutls 3.8.14
-  (official releases, checksums pinned), and MoltenVK (official release). Paths are relative (`@rpath`), so the
-  archive works on any Mac without Homebrew.
+  (official releases, checksums pinned), and MoltenVK (official release).
+- GStreamer 1.28.9 with GLib and FFmpeg (libav), from the official macOS
+  packages of gstreamer.freedesktop.org (only the LGPL parts, checksums
+  pinned). Wine needs it to play videos (game intros, cut scenes) through
+  Media Foundation and DirectShow. The packages are only unpacked, never
+  installed.
 - Wine Mono and Wine Gecko, so new prefixes do not ask to download them.
 
+Paths are relative (`@rpath`), so the archive works on any Mac without
+Homebrew or an installed GStreamer.
+
 Every build is checked before it is published (`scripts/verify.sh`):
-no Homebrew paths are left, `winemac.so` exports the DXMT functions, and a
-new prefix runs `cmd /c ver`.
+no Homebrew paths are left, `winemac.so` exports the DXMT functions, a
+new prefix runs `cmd /c ver`, and the bundled GStreamer finds its own MP4,
+H.264 and AAC plugins.
 
 ## Make a new build
 
@@ -33,7 +41,8 @@ new prefix runs `cmd /c ver`.
    - `source_url`: the URL of the tarball
    - `source_sha256`: its SHA-256
    - `version`: for example `cx26.3.0-1`
-5. A build takes about 1–2 hours. When it passes, a release with
+5. A build takes about 1–2 hours (it downloads about 1 GB of GStreamer
+   packages and needs about 5 GB of free disk space). When it passes, a release with
    `windoof-wine-<version>-x86_64.tar.xz` and its `.sha256` is created.
 
 If it fails, open the run, download the artifact `build-<version>`
@@ -87,4 +96,6 @@ min_macos = "26.0"
 
 The build scripts are licensed under the GNU Affero General Public License
 v3.0 or later (`LICENSE`). Wine itself is licensed under the GNU LGPL 2.1
-or later. The release notes of every build link to the exact sources.
+or later. GStreamer, GLib and the FFmpeg build in it are LGPL as well (source:
+https://gstreamer.freedesktop.org/src/). The release notes of every build link
+to the exact sources.

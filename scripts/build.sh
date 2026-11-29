@@ -23,7 +23,9 @@
 #
 #   STAGE_DIR/wine/bin/wine, bin/wineserver, ...
 #   STAGE_DIR/wine/lib/*.dylib                 bundled libraries (@rpath):
-#                                              gnutls, nettle, gmp, freetype, MoltenVK
+#                                              gnutls, nettle, gmp, freetype, MoltenVK,
+#                                              GStreamer + GLib + FFmpeg (video playback)
+#   STAGE_DIR/wine/lib/gstreamer-1.0/          GStreamer plugins
 #   STAGE_DIR/wine/lib/wine/x86_64-unix/...    Wine unix modules
 #   STAGE_DIR/wine/share/wine/{mono,gecko}     Wine Mono and Gecko
 #
@@ -80,6 +82,11 @@ DEPS="$WORK/deps"
 "$HERE/relocate-libs.sh" "$DEPS/lib" "$PREFIX/lib"
 mkdir -p "$PREFIX/share/vulkan"
 cp -R "$DEPS/share/vulkan/icd.d" "$PREFIX/share/vulkan/"
+# GStreamer (official macOS packages, unpacked only) for winegstreamer:
+# Media Foundation and DirectShow video playback (game intros, cut scenes).
+GST="$WORK/gst"
+"$HERE/fetch-gstreamer.sh" "$GST"
+"$HERE/relocate-gstreamer.sh" "$GST" "$PREFIX"
 
 # --- configure ----------------------------------------------------------------
 # -headerpad_max_install_names: leave room to change paths later.
@@ -99,6 +106,8 @@ export FREETYPE_CFLAGS="-I$DEPS/include/freetype2"
 export FREETYPE_LIBS="-L$PREFIX/lib -lfreetype"
 export GNUTLS_CFLAGS="-I$DEPS/include"
 export GNUTLS_LIBS="-L$PREFIX/lib -lgnutls"
+export GSTREAMER_CFLAGS="-I$GST/include/gstreamer-1.0 -I$GST/include/glib-2.0 -I$GST/lib/glib-2.0/include -I$GST/include"
+export GSTREAMER_LIBS="-L$PREFIX/lib -lgstreamer-1.0 -lgstvideo-1.0 -lgstaudio-1.0 -lgsttag-1.0 -lgstbase-1.0 -lgobject-2.0 -lglib-2.0"
 
 mkdir -p "$WORK/build"
 cd "$WORK/build"
@@ -112,6 +121,7 @@ cd "$WORK/build"
   --with-coreaudio \
   --with-freetype \
   --with-gnutls \
+  --with-gstreamer \
   --with-opencl \
   --without-sdl \
   --with-vulkan \
@@ -120,7 +130,6 @@ cd "$WORK/build"
   --without-dbus \
   --without-gphoto \
   --without-gssapi \
-  --without-gstreamer \
   --without-inotify \
   --without-krb5 \
   --without-netapi \
@@ -138,7 +147,7 @@ cd "$WORK/build"
   2>&1 | tee "$STAGE/configure.out"
 
 # Stop early if a library we need was not found.
-for need in "freetype" "gnutls" "MoltenVK" ; do
+for need in "freetype" "gnutls" "gstreamer" "MoltenVK" ; do
   if grep -qi "$need.*not found" "$STAGE/configure.out"; then
     echo "error: configure did not find $need (see configure.out / config.log)" >&2
     cp config.log "$STAGE/config.log" || true
@@ -217,6 +226,7 @@ find "$PREFIX" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -prin
   echo "source sha256: $(shasum -a 256 "$SRC_TARBALL" | awk '{print $1}')"
   echo "wine: $("$PREFIX/bin/wine" --version 2>/dev/null || echo unknown)"
   echo "mono: ${MONO_VERSION:-none}, gecko: ${GECKO_VERSION:-none}"
+  echo "gstreamer: $(sed -n 's/^GST_VERSION="\(.*\)"/\1/p' "$HERE/fetch-gstreamer.sh") (official macOS packages, LGPL parts only)"
   echo "built on: $(sw_vers -productVersion), $(uname -m), Xcode $(xcodebuild -version | head -1)"
 } > "$STAGE/build-info.txt"
 cat "$STAGE/build-info.txt"

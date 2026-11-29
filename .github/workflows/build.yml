@@ -131,6 +131,9 @@ jobs:
             echo "Index entry: root = \"wine\", wine_bin = \"bin/wine\", wineserver_bin = \"bin/wineserver\"."
             echo
             echo "Wine is licensed under the LGPL 2.1 or later. Source: $SOURCE_URL"
+            echo
+            echo "Includes GStreamer from the official macOS packages (LGPL parts only)."
+            echo "Source: https://gstreamer.freedesktop.org/src/"
           } > dist/notes.md
 
       - name: Upload logs and archive

@@ -22,6 +22,8 @@
 #   2. winemac.so exports what DXMT needs (macdrv_functions or the single functions)
 #   3. smoke test: a new prefix can be created and `cmd /c ver` runs
 #      (with all Homebrew library paths hidden from dyld)
+#   4. GStreamer: winegstreamer was built, and the bundled GStreamer finds its
+#      own plugins (MP4 demuxer, H.264/AAC decoders) without any env variables
 
 set -eo pipefail
 
@@ -92,6 +94,24 @@ else
   echo "FAIL: cmd /c ver"; fail=1
 fi
 "$PREFIX/bin/wineserver" -k || true
+
+echo "== 4. GStreamer"
+if [ -f "$PREFIX/lib/wine/x86_64-unix/winegstreamer.so" ]; then
+  echo "ok: winegstreamer.so"
+else
+  echo "FAIL: winegstreamer.so is missing (Wine was built without GStreamer)"; fail=1
+fi
+INSPECT="$PREFIX/libexec/gstreamer-1.0/gst-inspect-1.0"
+GREG=$(mktemp -d)/registry.bin
+for el in decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert; do
+  info=$(env -u GST_PLUGIN_PATH -u GST_PLUGIN_SYSTEM_PATH -u GST_PLUGIN_SYSTEM_PATH_1_0 \
+    GST_REGISTRY="$GREG" "$INSPECT" "$el" 2>&1 || true)
+  file=$(echo "$info" | awk '/^  Filename/{print $2; exit}')
+  case "$file" in
+    "$PREFIX"/lib/gstreamer-1.0/*) echo "ok: $el (${file##*/})" ;;
+    *) echo "FAIL: GStreamer element $el not found in the runtime"; echo "$info" | tail -n 5; fail=1 ;;
+  esac
+done
 
 if [ $fail -ne 0 ]; then
   echo "VERIFY FAILED"
