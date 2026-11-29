@@ -60,7 +60,7 @@ for f in "$LIBDIR"/*.dylib; do
         [ "$ref" = "@rpath/${ref##*/}" ] || install_name_tool -change "$ref" "@rpath/${ref##*/}" "$f"
         ;;
     esac
-  done < <(otool -L "$f" | tail -n +2 | awk '{print $1}')
+  done < <(otool -L "$f" | grep -E '^[[:space:]]' | awk '{print $1}')
   if ! otool -l "$f" | grep -A2 LC_RPATH | grep -q "path @loader_path "; then
     install_name_tool -add_rpath "@loader_path" "$f"
   fi

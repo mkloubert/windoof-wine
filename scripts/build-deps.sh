@@ -148,7 +148,13 @@ echo "== MoltenVK"
 curl -fsSL -o "$WORK/moltenvk.tar" "$MOLTENVK_URL"
 echo "$MOLTENVK_SHA256  $WORK/moltenvk.tar" | shasum -a 256 -c -
 tar -xf "$WORK/moltenvk.tar" -C "$WORK"
-cp "$WORK/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib" "$DEPS/lib/"
+# The release is universal (x86_64 + arm64); the runtime only needs x86_64.
+MVK="$WORK/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
+if [ "$(lipo -archs "$MVK" | wc -w | tr -d ' ')" -gt 1 ]; then
+  lipo -thin x86_64 "$MVK" -output "$DEPS/lib/libMoltenVK.dylib"
+else
+  cp "$MVK" "$DEPS/lib/libMoltenVK.dylib"
+fi
 mkdir -p "$DEPS/share/vulkan/icd.d"
 cp "$WORK/MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" "$DEPS/share/vulkan/icd.d/"
 

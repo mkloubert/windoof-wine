@@ -32,7 +32,9 @@ echo "== 1. self-contained"
 while IFS= read -r -d '' f; do
   file "$f" | grep -q "Mach-O" || continue
   # Allowed: @rpath/@loader_path/@executable_path and macOS system paths.
-  bad=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE "^(@rpath|@loader_path|@executable_path)/|^/usr/lib/|^/System/" || true)
+  # Only the indented lines are dependencies (fat files have one header line
+  # per architecture, which contains the file path itself).
+  bad=$(otool -L "$f" | grep -E '^[[:space:]]' | awk '{print $1}' | grep -vE "^(@rpath|@loader_path|@executable_path)/|^/usr/lib/|^/System/" || true)
   if [ -n "$bad" ]; then
     echo "FAIL: ${f#"$PREFIX"/} uses: $bad"
     fail=1
