@@ -74,6 +74,18 @@ if [ ! -x "$WINE_SRC/configure" ]; then
 fi
 echo "wine sources: $WINE_SRC"
 
+# --- patches (../patches/*.patch, in name order; see patches/README.md) -------
+PATCHES=""
+for p in "$HERE"/../patches/*.patch; do
+  [ -e "$p" ] || continue
+  echo "patch: ${p##*/}"
+  if ! patch -d "$WINE_SRC" -p1 --forward --batch < "$p"; then
+    echo "error: patch ${p##*/} does not apply to these sources" >&2
+    exit 1
+  fi
+  PATCHES="$PATCHES ${p##*/}"
+done
+
 # --- libraries: build as x86_64, then copy relocatable into wine/lib ---------
 # (before Wine's configure, so Wine links against the relocatable copies and
 #  records "@rpath/libfoo.N.dylib")
@@ -226,6 +238,7 @@ find "$PREFIX" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -prin
   echo "source sha256: $(shasum -a 256 "$SRC_TARBALL" | awk '{print $1}')"
   echo "wine: $("$PREFIX/bin/wine" --version 2>/dev/null || echo unknown)"
   echo "mono: ${MONO_VERSION:-none}, gecko: ${GECKO_VERSION:-none}"
+  echo "patches:${PATCHES:- none}"
   echo "gstreamer: $(sed -n 's/^GST_VERSION="\(.*\)"/\1/p' "$HERE/fetch-gstreamer.sh") (official macOS packages, LGPL parts only)"
   echo "built on: $(sw_vers -productVersion), $(uname -m), Xcode $(xcodebuild -version | head -1)"
 } > "$STAGE/build-info.txt"

@@ -20,6 +20,8 @@ does this. Upstream Wine does not.
   Media Foundation and DirectShow. The packages are only unpacked, never
   installed.
 - Wine Mono and Wine Gecko, so new prefixes do not ask to download them.
+- A few Wine patches from `patches/` (see `patches/README.md`), for example
+  so that videos show up with DXMT.
 
 Paths are relative (`@rpath`), so the archive works on any Mac without
 Homebrew or an installed GStreamer.

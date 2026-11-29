@@ -1,0 +1,16 @@
+# Patches for Wine
+
+`scripts/build.sh` applies every `*.patch` file in this folder to the Wine
+sources, in name order, before `configure`. If a patch does not apply
+cleanly, the build stops.
+
+These patches are part of Wine (or of a Wine fork) and keep Wine's license,
+the GNU LGPL 2.1 or later. They are not covered by the AGPL of the build
+scripts. Take them from their source. If one has to be adapted, say so at the
+top of the patch file and in the table below.
+
+| File | Source | Why |
+|---|---|---|
+| `0001-mfreadwrite-rely-on-video-processor-sample-allocator.patch` | [ValveSoftware/wine 164af86](https://github.com/ValveSoftware/wine/commit/164af86dd770f975cdff3e09884f14ebc14b856b) by Rémi Bernon (CodeWeavers) | Videos stay black with DXMT (Unity games, for example). The source reader made its own video textures without `D3D11_RESOURCE_MISC_SHARED`, so DXMT returns no shared handle. See [Wine bug 59432](https://bugs.winehq.org/show_bug.cgi?id=59432). A memory leak during video playback was reported with this patch. **Adapted:** the original also removed `MFUnlockWorkQueue(reader->queue)` from `src_reader_Release()`; we keep that line (as upstream Wine does). |
+
+When a new CrossOver version already contains a fix, remove the patch here.
