@@ -23,7 +23,8 @@
 #   3. smoke test: a new prefix can be created and `cmd /c ver` runs
 #      (with all Homebrew library paths hidden from dyld)
 #   4. GStreamer: winegstreamer was built, and the bundled GStreamer finds its
-#      own plugins (MP4 demuxer, H.264/AAC decoders) without any env variables
+#      own plugins (MP4 demuxer, H.264/AAC decoders, deinterlace, ...) without
+#      any env variables, and no library they link to is missing
 
 set -eo pipefail
 
@@ -104,6 +105,8 @@ fi
 # Not gst-inspect-1.0: on macOS it waits for an NSApplication main loop,
 # which never starts without a GUI session (for example a runner service).
 # A tiny program does what winegstreamer does: gst_init() + find elements.
+# winegstreamer uses all of these (wg_parser.c, wg_transform.c).
+GST_ELEMENTS="decodebin qtdemux avdec_h264 avdec_aac videoconvert videoscale audioconvert audioresample deinterlace"
 GT=$(mktemp -d)
 cat > "$GT/gstcheck.c" <<'EOF_C'
 #include <stdio.h>
@@ -134,8 +137,8 @@ else
   out=$(env -u GST_PLUGIN_PATH -u GST_PLUGIN_SYSTEM_PATH -u GST_PLUGIN_SYSTEM_PATH_1_0 \
     GST_REGISTRY="$GT/registry.bin" GST_DEBUG=1 \
     perl -e 'alarm 600; exec @ARGV' "$GT/gstcheck" \
-    decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert 2>&1 || true)
-  for el in decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert; do
+    $GST_ELEMENTS 2>&1 || true)
+  for el in $GST_ELEMENTS; do
     file=$(echo "$out" | awk -v e="$el" '$1 == e {print $2; exit}')
     case "$file" in
       "$PREFIX"/lib/gstreamer-1.0/*) echo "ok: $el (${file##*/})" ;;
@@ -143,6 +146,22 @@ else
     esac
   done
   [ $fail -eq 0 ] || echo "$out" | tail -n 20
+fi
+
+# Every library a GStreamer file links to must be in wine/lib.
+missing=""
+for f in "$PREFIX"/lib/gstreamer-1.0/*.dylib "$PREFIX"/lib/lib*.dylib; do
+  [ -L "$f" ] && continue
+  while read -r ref; do
+    case "$ref" in
+      @rpath/*) [ -e "$PREFIX/lib/${ref#@rpath/}" ] || missing="$missing ${f##*/}->${ref#@rpath/}" ;;
+    esac
+  done < <(otool -L "$f" | grep -E '^[[:space:]]' | awk '{print $1}')
+done
+if [ -n "$missing" ]; then
+  echo "FAIL: missing libraries:$missing"; fail=1
+else
+  echo "ok: all GStreamer libraries are there"
 fi
 
 if [ $fail -ne 0 ]; then

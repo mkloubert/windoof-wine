@@ -46,7 +46,9 @@ GST_DEVEL_SHA256="54e27ccc9af096f7f12cff32b6111b7f1b867d968cb8888e80719ad46a97c7
 #   base-system: GLib, libffi, zlib, ...      core: GStreamer libraries
 #   playback: decodebin                        codecs: qtdemux (isomp4), ...
 #   libav: FFmpeg decoders (H.264, AAC, ...)   system: applemedia (VideoToolbox)
-RUNTIME_PARTS="base-system-1.0 gstreamer-1.0-core gstreamer-1.0-playback gstreamer-1.0-codecs-$GST_VERSION gstreamer-1.0-libav gstreamer-1.0-system"
+#   effects: deinterlace (winegstreamer needs it for every video)
+#   base-crypto: OpenSSL (used by the HLS/DASH plugins)
+RUNTIME_PARTS="base-system-1.0 base-crypto gstreamer-1.0-core gstreamer-1.0-playback gstreamer-1.0-codecs-$GST_VERSION gstreamer-1.0-libav gstreamer-1.0-system gstreamer-1.0-effects"
 
 fetch() { # name sha256 dest
   echo "== download $1"
