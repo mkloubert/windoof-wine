@@ -90,12 +90,19 @@ build_autotools nettle "$WORK/nettle-3.10.2" \
   --disable-documentation --disable-openssl --disable-assembler \
   --with-include-path="$DEPS/include" --with-lib-path="$DEPS/lib"
 
+# The CrossOver copy of gnutls finds nettle but does not put it on the link
+# line of libgnutls (CrossOver's own build passes it in). So pass the
+# libraries explicitly, also via LIBS.
 build_autotools gnutls "$SRC/gnutls/gnutls" \
   --disable-doc --disable-manpages --disable-tests --disable-tools \
   --disable-cxx --disable-guile --disable-nls --disable-gtk-doc \
   --without-p11-kit --with-included-libtasn1 --with-included-unistring \
   --without-idn --without-brotli --without-zstd --without-tpm --without-tpm2 \
-  --disable-libdane --without-zlib --disable-gost
+  --disable-libdane --without-zlib --disable-gost \
+  NETTLE_CFLAGS="-I$DEPS/include" NETTLE_LIBS="-L$DEPS/lib -lnettle" \
+  HOGWEED_CFLAGS="-I$DEPS/include" HOGWEED_LIBS="-L$DEPS/lib -lhogweed" \
+  GMP_CFLAGS="-I$DEPS/include" GMP_LIBS="-L$DEPS/lib -lgmp" \
+  LIBS="-L$DEPS/lib -lhogweed -lnettle -lgmp"
 
 echo "== freetype"
 cmake -S "$SRC/freetype" -B "$WORK/freetype-build" \
