@@ -64,7 +64,9 @@ build_autotools() {
   shift 2
   echo "== $name"
   rm -rf "${WORK:?}/$name"
-  cp -R "$dir" "$WORK/$name"
+  # -p keeps the time stamps: otherwise make thinks configure.ac is newer than
+  # the generated files and tries to rerun aclocal/automake.
+  cp -Rp "$dir" "$WORK/$name"
   cd "$WORK/$name"
   if [ ! -x configure ]; then
     autoreconf -fi > "$LOGS/$name-autoreconf.log" 2>&1 || fail_log "$name autoreconf" "$LOGS/$name-autoreconf.log"
@@ -72,8 +74,10 @@ build_autotools() {
   ./configure --host="$HOST" --build="$HOST" --prefix="$DEPS" \
     --enable-shared --disable-static "$@" > "$LOGS/$name-configure.log" 2>&1 ||
     fail_log "$name configure" "$LOGS/$name-configure.log"
-  make -j"$JOBS" > "$LOGS/$name-make.log" 2>&1 || fail_log "$name make" "$LOGS/$name-make.log"
-  make install > "$LOGS/$name-install.log" 2>&1 || fail_log "$name install" "$LOGS/$name-install.log"
+  # Never regenerate the autotools files of a release (they are complete).
+  local noregen="ACLOCAL=: AUTOCONF=: AUTOHEADER=: AUTOMAKE=: MAKEINFO=:"
+  make -j"$JOBS" $noregen > "$LOGS/$name-make.log" 2>&1 || fail_log "$name make" "$LOGS/$name-make.log"
+  make install $noregen > "$LOGS/$name-install.log" 2>&1 || fail_log "$name install" "$LOGS/$name-install.log"
 }
 
 # gmp: no assembly, so it never uses CPU features Rosetta lacks.
