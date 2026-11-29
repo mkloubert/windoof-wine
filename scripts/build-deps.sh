@@ -19,7 +19,7 @@
 #
 # Builds the libraries Wine needs as x86_64, from the sources that come with
 # the CrossOver FOSS tarball (SOURCES_DIR = .../sources):
-#   gmp -> nettle -> gnutls, and freetype
+#   gmp -> nettle (from GNU, see below) -> gnutls, and freetype
 # and adds MoltenVK (official universal release). Everything is installed
 # into DEPS_PREFIX. No Homebrew libraries are used, only Homebrew tools
 # (autoconf, cmake, ...), which may be arm64.
@@ -35,6 +35,10 @@ LOGS=$(realpath "$LOGS")
 JOBS=$(sysctl -n hw.ncpu)
 WORK=$(mktemp -d)
 
+# The nettle copy in the CrossOver tarball lacks its top-level Makefile.in,
+# so nettle comes from GNU (signature checked by hand, sha256 pinned here).
+NETTLE_URL="https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz"
+NETTLE_SHA256="fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5"
 MOLTENVK_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar"
 MOLTENVK_SHA256="f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"
 
@@ -75,7 +79,10 @@ build_autotools() {
 # gmp: no assembly, so it never uses CPU features Rosetta lacks.
 build_autotools gmp "$SRC/gnutls/gmp" --disable-assembly --disable-cxx
 
-build_autotools nettle "$SRC/gnutls/nettle" \
+curl -fsSL -o "$WORK/nettle.tar.gz" "$NETTLE_URL"
+echo "$NETTLE_SHA256  $WORK/nettle.tar.gz" | shasum -a 256 -c -
+tar -xzf "$WORK/nettle.tar.gz" -C "$WORK"
+build_autotools nettle "$WORK/nettle-3.10.2" \
   --disable-documentation --disable-openssl --disable-assembler \
   --with-include-path="$DEPS/include" --with-lib-path="$DEPS/lib"
 
