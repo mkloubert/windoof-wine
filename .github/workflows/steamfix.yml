@@ -1,0 +1,196 @@
+# WinDoof
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Builds the Steam webhelper fix (our own winmm.dll proxy, see steamfix/)
+# and publishes it as a GitHub release whfix-<n>.
+#
+# Start it by hand: Actions -> "Build Steam webhelper fix" -> "Run workflow".
+# It runs on a GitHub-hosted Ubuntu runner (mingw-w64 and Ubuntu's Wine),
+# never on a self-hosted runner. It takes a few minutes.
+
+name: Build Steam webhelper fix
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag: whfix-<n>, e.g. whfix-1"
+        required: true
+      publish:
+        description: "Create a GitHub release when the build and the tests pass"
+        type: boolean
+        default: true
+      crossover_source_url:
+        description: "Optional: URL of a crossover-sources-<version>.tar.gz. Its winmm.spec must equal steamfix/winmm.spec"
+        required: false
+      crossover_source_sha256:
+        description: "Optional: SHA-256 of that file (needed with crossover_source_url)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      SOURCE_URL: ${{ inputs.crossover_source_url }}
+      SOURCE_SHA256: ${{ inputs.crossover_source_sha256 }}
+      # sha256 of steamfix/winmm.spec: Wine's dlls/winmm/winmm.spec from
+      # crossover-sources-26.3.0.tar.gz (Wine 11.0), the source of our runtime
+      # cx26.3.0-*. Change it only together with a new spec file.
+      WINMM_SPEC_SHA256: 8139149e997e90aad0a0bdab62eb7b38da46c029f840d395e253128c996def4f
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs
+        run: |
+          [[ "$VERSION" =~ ^whfix-[1-9][0-9]*$ ]] || { echo "bad version: $VERSION (want whfix-<n>)"; exit 1; }
+          if [ -n "$SOURCE_URL" ]; then
+            [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "crossover_source_sha256 must be 64 lowercase hex chars"; exit 1; }
+          fi
+
+      - name: Install mingw-w64, Wine and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine wine64 xvfb xauth
+          x86_64-w64-mingw32-gcc --version | head -1
+          ls -l /usr/lib/wine/ || true
+
+      - name: Check winmm.spec and winmm.def
+        run: |
+          echo "$WINMM_SPEC_SHA256  steamfix/winmm.spec" | sha256sum -c -
+          bash steamfix/gen-def.sh steamfix/winmm.spec "$RUNNER_TEMP/winmm.def"
+          if ! diff -u steamfix/winmm.def "$RUNNER_TEMP/winmm.def"; then
+            echo "error: steamfix/winmm.def is not up to date. Run: bash steamfix/gen-def.sh steamfix/winmm.spec"
+            exit 1
+          fi
+
+      - name: Compare winmm.spec with the CrossOver sources
+        if: ${{ inputs.crossover_source_url != '' }}
+        run: |
+          curl -fL --retry 3 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" -o "$RUNNER_TEMP/sources.tar.gz" "$SOURCE_URL"
+          echo "$SOURCE_SHA256  $RUNNER_TEMP/sources.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/cx"
+          tar -xzf "$RUNNER_TEMP/sources.tar.gz" -C "$RUNNER_TEMP/cx" --wildcards '*/wine/dlls/winmm/winmm.spec'
+          SPEC=$(find "$RUNNER_TEMP/cx" -path '*/wine/dlls/winmm/winmm.spec' | head -1)
+          [ -n "$SPEC" ] || { echo "error: no wine/dlls/winmm/winmm.spec in the sources"; exit 1; }
+          if ! diff -u steamfix/winmm.spec "$SPEC"; then
+            echo "error: winmm.spec of these sources differs. Copy it to steamfix/winmm.spec,"
+            echo "run gen-def.sh, update WINMM_SPEC_SHA256 in this workflow, and make a new whfix release."
+            exit 1
+          fi
+          echo "winmm.spec is the same as in $SOURCE_URL"
+
+      - name: Build
+        run: |
+          bash steamfix/build.sh "$PWD/out"
+          echo "imports of winmm.dll:"
+          x86_64-w64-mingw32-objdump -p out/steam-webhelper/x86_64-windows/winmm.dll | grep 'DLL Name' || true
+          FWD=$(x86_64-w64-mingw32-objdump -p out/steam-webhelper/x86_64-windows/winmm.dll | grep -c 'winmm_orig\.' || true)
+          WANT=$(grep -c '^  ' steamfix/winmm.def)
+          echo "forwarders: $FWD, exports in winmm.def: $WANT"
+          # Only a hint: the objdump text format is not a stable interface.
+          # The real check is the test under Wine (every case calls a
+          # forwarded export).
+          [ "$FWD" -ge "$WANT" ] || echo "::warning::objdump shows $FWD forwarders, winmm.def has $WANT"
+
+      # xvfb-run: a fixed headless X display for every Wine process.
+      - name: Test under Wine
+        run: xvfb-run -a bash steamfix/test/run-tests.sh "$PWD/out"
+
+      - name: Check that the tests fail without the fix
+        run: |
+          bash steamfix/build.sh "$PWD/out-stub" steamfix/test/stub-proxy.c
+          if xvfb-run -a bash steamfix/test/run-tests.sh "$PWD/out-stub" > "$RUNNER_TEMP/stub-test.log" 2>&1; then
+            cat "$RUNNER_TEMP/stub-test.log"
+            echo "error: the tests passed with a proxy that does nothing"
+            exit 1
+          fi
+          # It must fail in the checks, not because Wine or the setup broke.
+          if ! grep -q 'TESTS FAILED' "$RUNNER_TEMP/stub-test.log"; then
+            cat "$RUNNER_TEMP/stub-test.log"
+            echo "error: the stub test did not reach the checks (setup or Wine failed)"
+            exit 1
+          fi
+          tail -5 "$RUNNER_TEMP/stub-test.log"
+          echo "good: the tests fail without the fix"
+
+      - name: Package
+        run: |
+          NAME="windoof-steam-webhelper-$VERSION.tar.xz"
+          mkdir -p dist
+          tar -C out --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' \
+            -cJf "dist/$NAME" steam-webhelper
+          (cd dist && sha256sum "$NAME" > "$NAME.sha256")
+          cat dist/*.sha256
+          tar -tvJf "dist/$NAME"
+          SUM=$(cut -d' ' -f1 "dist/$NAME.sha256")
+          DLLSUM=$(sha256sum out/steam-webhelper/x86_64-windows/winmm.dll | cut -d' ' -f1)
+          {
+            echo "Steam webhelper fix for windoof: our own winmm.dll proxy (64-bit)."
+            echo "It adds --in-process-gpu to steamwebhelper.exe (the main browser process"
+            echo "only), so the Steam window is not black under Wine on macOS."
+            echo "Every export forwards to winmm_orig.dll (Wine's own winmm.dll)."
+            echo
+            echo '```'
+            echo "archive sha256: $SUM"
+            echo "winmm.dll sha256: $DLLSUM"
+            echo "winmm.spec: Wine 11.0 from crossover-sources-26.3.0, sha256 $WINMM_SPEC_SHA256"
+            echo "built with: $(x86_64-w64-mingw32-gcc --version | head -1)"
+            echo "tested with: $(wine64 --version 2>/dev/null || wine --version 2>/dev/null || echo unknown) (Ubuntu 24.04)"
+            echo "commit: $GITHUB_SHA"
+            echo '```'
+            echo
+            echo "Index entry (index/index.toml of windoof):"
+            echo
+            echo '```toml'
+            echo '[[component]]'
+            echo 'name = "steam-webhelper"'
+            echo "version = \"$VERSION\""
+            echo 'source = "url"'
+            echo "url = \"https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/$NAME\""
+            echo "sha256 = \"$SUM\""
+            echo 'root = "steam-webhelper"'
+            echo 'default = true'
+            echo 'prefix_dlls = { x86_64 = ["x86_64-windows/winmm.dll"] }'
+            echo 'prefix_from_runtime = [ { from = "lib/wine/x86_64-windows/winmm.dll", to = "x86_64/winmm_orig.dll" } ]'
+            echo '```'
+            echo
+            echo "The idea follows the winmm proxy of homecla/sommelier (AGPL-3.0-or-later)."
+            echo "License: AGPL-3.0-or-later. Source: steamfix/ in this repo at $GITHUB_SHA."
+          } > dist/notes.md
+          cat dist/notes.md
+
+      - name: Upload archive and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: steamfix-${{ inputs.version }}
+          path: |
+            dist/
+            out/
+          if-no-files-found: ignore
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" dist/*.tar.xz dist/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Steam webhelper fix $VERSION" --notes-file dist/notes.md

@@ -240,6 +240,15 @@ env = { CX_LIBVULKAN = "{dir}/lib/libvulkan.1.dylib", CX_ACTIVE_GRAPHICS_BACKEND
 loader from `CX_LIBVULKAN`, and the loader loads only the driver from
 `VK_DRIVER_FILES`. Existing runtime entries stay unchanged.
 
+## Steam webhelper fix
+
+`steamfix/` holds our own small `winmm.dll` proxy. It fixes the black Steam
+window on macOS: it adds `--in-process-gpu` to Steam's browser
+(`steamwebhelper.exe`) and changes no Steam file. The workflow
+**Build Steam webhelper fix** builds and tests it on a GitHub-hosted Ubuntu
+runner and publishes the release `whfix-<n>`. See
+[`steamfix/README.md`](steamfix/README.md).
+
 ## License
 
 The build scripts are licensed under the GNU Affero General Public License
