@@ -101,11 +101,17 @@ jobs:
           # are build tools like bison and are never shipped. python runs
           # Mesa's code generators (in a venv). gh is needed by the "Publish release" step.
           # CHECK: these formula names (libclc, spirv-llvm-translator) on the runner.
-          FORMULAS="meson ninja cmake bison flex pkgconf python llvm libclc spirv-llvm-translator spirv-tools gh"
+          # python is not in the list: Homebrew names it python@3.x, so
+          # `brew list python` can fail although it is installed. It comes with
+          # meson; it is checked below as a program instead.
+          FORMULAS="meson ninja cmake bison flex pkgconf llvm libclc spirv-llvm-translator spirv-tools gh"
           missing=""
           for f in $FORMULAS; do
             $BREW_RUN "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
           done
+          if [ ! -x "$BREW_PREFIX/bin/python3" ]; then
+            missing="$missing python"
+          fi
           if [ -z "$missing" ]; then
             echo "all build tools are already installed"
           else
