@@ -86,7 +86,9 @@ cp -R "$DEPS/share/vulkan/icd.d" "$PREFIX/share/vulkan/"
 # rpaths (where @rpath/libfoo.dylib is searched):
 #   bin/*                       -> @loader_path/../lib  = wine/lib
 #   lib/wine/x86_64-unix/*.so   -> @loader_path/../..   = wine/lib
-RPATHS="-Wl,-rpath,@loader_path/../lib -Wl,-rpath,@loader_path/../.."
+#   + $PREFIX/lib (absolute) only so that build tools like sfnt2fon find the
+#     libraries while building; it is removed again after `make install`.
+RPATHS="-Wl,-rpath,@loader_path/../lib -Wl,-rpath,@loader_path/../.. -Wl,-rpath,$PREFIX/lib"
 export LDFLAGS="-L$PREFIX/lib -Wl,-headerpad_max_install_names $RPATHS"
 export CPPFLAGS="-I$DEPS/include"
 export CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-deprecated-declarations -Wno-incompatible-pointer-types -Wno-int-conversion"
@@ -171,6 +173,15 @@ if ! make install > "$STAGE/install.log" 2>&1; then
   tail -n 60 "$STAGE/install.log" >&2
   exit 1
 fi
+
+# --- remove the absolute build rpath from every installed Mach-O file ---------
+find "$PREFIX" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 |
+  while IFS= read -r -d '' f; do
+    file "$f" | grep -q "Mach-O" || continue
+    if otool -l "$f" | grep -A2 LC_RPATH | grep -q "path $PREFIX/lib "; then
+      install_name_tool -delete_rpath "$PREFIX/lib" "$f"
+    fi
+  done
 
 # --- Wine Mono and Gecko (so new prefixes do not ask to download them) -------
 ADDONS="$WINE_SRC/dlls/appwiz.cpl/addons.c"

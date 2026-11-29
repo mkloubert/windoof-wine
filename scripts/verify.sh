@@ -37,6 +37,12 @@ while IFS= read -r -d '' f; do
     echo "FAIL: ${f#"$PREFIX"/} uses: $bad"
     fail=1
   fi
+  # rpaths must be relative too (no build paths left).
+  badrp=$(otool -l "$f" | grep -A2 LC_RPATH | awk '$1=="path"{print $2}' | grep -vE "^@" || true)
+  if [ -n "$badrp" ]; then
+    echo "FAIL: ${f#"$PREFIX"/} has absolute rpath: $badrp"
+    fail=1
+  fi
 done < <(find "$PREFIX" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0)
 [ $fail -eq 0 ] && echo "ok"
 
