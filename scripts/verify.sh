@@ -101,17 +101,49 @@ if [ -f "$PREFIX/lib/wine/x86_64-unix/winegstreamer.so" ]; then
 else
   echo "FAIL: winegstreamer.so is missing (Wine was built without GStreamer)"; fail=1
 fi
-INSPECT="$PREFIX/libexec/gstreamer-1.0/gst-inspect-1.0"
-GREG=$(mktemp -d)/registry.bin
-for el in decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert; do
-  info=$(env -u GST_PLUGIN_PATH -u GST_PLUGIN_SYSTEM_PATH -u GST_PLUGIN_SYSTEM_PATH_1_0 \
-    GST_REGISTRY="$GREG" "$INSPECT" "$el" 2>&1 || true)
-  file=$(echo "$info" | awk '/^  Filename/{print $2; exit}')
-  case "$file" in
-    "$PREFIX"/lib/gstreamer-1.0/*) echo "ok: $el (${file##*/})" ;;
-    *) echo "FAIL: GStreamer element $el not found in the runtime"; echo "$info" | tail -n 5; fail=1 ;;
-  esac
-done
+# Not gst-inspect-1.0: on macOS it waits for an NSApplication main loop,
+# which never starts without a GUI session (for example a runner service).
+# A tiny program does what winegstreamer does: gst_init() + find elements.
+GT=$(mktemp -d)
+cat > "$GT/gstcheck.c" <<'EOF_C'
+#include <stdio.h>
+typedef struct gobj gobj;
+void gst_init(int *argc, char ***argv);
+gobj *gst_element_factory_find(const char *name);
+gobj *gst_plugin_feature_get_plugin(gobj *feature);
+const char *gst_plugin_get_filename(gobj *plugin);
+int main(int argc, char **argv) {
+  int bad = 0;
+  gst_init(NULL, NULL);
+  for (int i = 1; i < argc; i++) {
+    gobj *f = gst_element_factory_find(argv[i]);
+    gobj *p = f ? gst_plugin_feature_get_plugin(f) : NULL;
+    const char *fn = p ? gst_plugin_get_filename(p) : NULL;
+    printf("%s %s\n", argv[i], fn ? fn : "-");
+    if (!fn) bad = 1;
+  }
+  return bad;
+}
+EOF_C
+if ! clang -arch x86_64 -o "$GT/gstcheck" "$GT/gstcheck.c" \
+    -L"$PREFIX/lib" -lgstreamer-1.0 -Wl,-rpath,"$PREFIX/lib" > "$GT/cc.log" 2>&1; then
+  echo "FAIL: could not build the GStreamer check"; cat "$GT/cc.log"; fail=1
+else
+  # No GST_* variables: the runtime must find its plugins by itself.
+  # perl alarm: stop after 10 minutes instead of hanging the build.
+  out=$(env -u GST_PLUGIN_PATH -u GST_PLUGIN_SYSTEM_PATH -u GST_PLUGIN_SYSTEM_PATH_1_0 \
+    GST_REGISTRY="$GT/registry.bin" GST_DEBUG=1 \
+    perl -e 'alarm 600; exec @ARGV' "$GT/gstcheck" \
+    decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert 2>&1 || true)
+  for el in decodebin qtdemux avdec_h264 avdec_aac videoconvert audioconvert; do
+    file=$(echo "$out" | awk -v e="$el" '$1 == e {print $2; exit}')
+    case "$file" in
+      "$PREFIX"/lib/gstreamer-1.0/*) echo "ok: $el (${file##*/})" ;;
+      *) echo "FAIL: GStreamer element $el not found in the runtime"; fail=1 ;;
+    esac
+  done
+  [ $fail -eq 0 ] || echo "$out" | tail -n 20
+fi
 
 if [ $fail -ne 0 ]; then
   echo "VERIFY FAILED"
