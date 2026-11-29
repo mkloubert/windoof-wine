@@ -95,6 +95,8 @@ export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
 
 mkdir -p "$WORK/build"
 cd "$WORK/build"
+# No --with-opengl: Wine would then require EGL (only used on Linux).
+# On macOS OpenGL goes through winemac.drv (CGL) without EGL.
 "$WINE_SRC/configure" \
   --prefix="$PREFIX" \
   --enable-archs=i386,x86_64 \
@@ -104,7 +106,6 @@ cd "$WORK/build"
   --with-freetype \
   --with-gnutls \
   --with-opencl \
-  --with-opengl \
   --without-sdl \
   --with-vulkan \
   --without-alsa \
