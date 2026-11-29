@@ -1,0 +1,194 @@
+# WinDoof
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Builds the Vulkan loader and Mesa's KosmicKrisp Vulkan driver (Vulkan on
+# Metal) as x86_64 for windoof's DXVK backend, checks them and publishes them
+# as a GitHub release.
+#
+# Start it by hand: Actions -> "Build KosmicKrisp" -> "Run workflow".
+# It runs on your own Mac (self-hosted runner): the checks need Apple Silicon
+# with macOS 26 or newer and a Metal device (see README).
+
+name: Build KosmicKrisp
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, e.g. kk27.0.0-devel-681b4df-1 (the -1 counts your own rebuilds)"
+        required: true
+      publish:
+        description: "Create a GitHub release when the build and checks pass"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    # bash with -eo pipefail, so "| tee" does not hide a failure.
+    shell: bash
+
+jobs:
+  build:
+    runs-on: self-hosted
+    timeout-minutes: 300
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs
+        run: |
+          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "bad version: $VERSION"; exit 1; }
+
+      - name: Prepare environment
+        run: |
+          # Homebrew is only used for build tools (arm64 or x86_64 both work).
+          for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+            [ -x "$b" ] && BREW_BIN="$b" && break
+          done
+          if [ -z "$BREW_BIN" ]; then
+            echo "error: Homebrew not found in /opt/homebrew or /usr/local"; exit 1
+          fi
+          echo "BREW_BIN=$BREW_BIN" >> "$GITHUB_ENV"
+          # build-kosmickrisp.sh does not call brew (it refuses to run under
+          # Rosetta), it only needs the prefix.
+          echo "BREW_PREFIX=$(dirname "$(dirname "$BREW_BIN")")" >> "$GITHUB_ENV"
+          echo "$(dirname "$BREW_BIN")" >> "$GITHUB_PATH"
+          # KosmicKrisp needs Metal 4: macOS 26 or newer.
+          major=$(sw_vers -productVersion | cut -d. -f1)
+          if [ "$major" -lt 26 ]; then
+            echo "error: macOS 26 or newer is needed, this is $(sw_vers -productVersion)"; exit 1
+          fi
+          # The loader and the driver are built as x86_64: on Apple Silicon
+          # through Rosetta. The CL tools of stage 2 are built natively.
+          if [ "$(uname -m)" = "arm64" ]; then
+            arch -x86_64 /usr/bin/true || { echo "error: Rosetta 2 is not installed"; exit 1; }
+            echo "X86=arch -x86_64" >> "$GITHUB_ENV"
+            echo "Apple Silicon: building through Rosetta"
+          else
+            echo "error: the checks need Apple Silicon (an Intel Mac cannot run KosmicKrisp)"; exit 1
+          fi
+          xcodebuild -version
+          echo "SDK: $(xcrun --show-sdk-version)"
+
+      - name: Install build tools
+        run: |
+          # llvm, libclc, spirv-llvm-translator and spirv-tools are only used
+          # by the native (arm64) stage that builds Mesa's CL compilers. They
+          # are build tools like bison and are never shipped. python runs
+          # Mesa's code generators (in a venv). gh is needed by the "Publish release" step.
+          # CHECK: these formula names (libclc, spirv-llvm-translator) on the runner.
+          FORMULAS="meson ninja cmake bison flex pkgconf python llvm libclc spirv-llvm-translator spirv-tools gh"
+          missing=""
+          for f in $FORMULAS; do
+            "$BREW_BIN" list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
+          done
+          if [ -z "$missing" ]; then
+            echo "all build tools are already installed"
+          else
+            echo "installing:$missing"
+            "$BREW_BIN" install $missing
+          fi
+
+      - name: Build
+        run: $X86 /bin/bash scripts/build-kosmickrisp.sh out
+
+      - name: Pack for manual check
+        # Also when Verify fails (for example no Metal device in a runner
+        # service): the artifact then holds the build, so it can be checked by
+        # hand (see README). Never published: the release only uses dist/.
+        if: always()
+        run: |
+          if [ ! -d out/kosmickrisp ]; then
+            echo "no build to pack"; exit 0
+          fi
+          NAME="windoof-kosmickrisp-$VERSION-x86_64-UNVERIFIED"
+          mkdir -p dist-unverified
+          tar -C out -cJf "dist-unverified/$NAME.tar.xz" kosmickrisp
+          (cd dist-unverified && shasum -a 256 "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
+          [ ! -f out/build-info.txt ] || cp out/build-info.txt dist-unverified/
+          cat dist-unverified/*.sha256
+
+      - name: Verify
+        run: |
+          mkdir -p out/logs
+          $X86 /bin/bash scripts/verify-kosmickrisp.sh out/kosmickrisp 2>&1 | tee out/logs/verify.log
+
+      - name: Package
+        run: |
+          NAME="windoof-kosmickrisp-$VERSION-x86_64"
+          mkdir -p dist
+          tar -C out -cJf "dist/$NAME.tar.xz" kosmickrisp
+          (cd dist && shasum -a 256 "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
+          cat dist/*.sha256
+          SHA=$(cut -d' ' -f1 "dist/$NAME.tar.xz.sha256")
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/$NAME.tar.xz"
+          {
+            echo "Vulkan loader and Mesa's KosmicKrisp Vulkan driver (Vulkan on Metal) for windoof,"
+            echo "built as x86_64 for Wine under Rosetta 2. Needs Apple Silicon and macOS 26 or newer."
+            echo
+            echo '```'
+            cat out/build-info.txt
+            echo "archive sha256: $SHA"
+            echo '```'
+            echo
+            echo "Index entry (windoof \`index/index.toml\`):"
+            echo
+            echo '```toml'
+            echo '[[component]]'
+            echo 'name = "kosmickrisp"'
+            echo "version = \"$VERSION\""
+            echo 'source = "url"'
+            echo "url = \"$URL\""
+            echo "sha256 = \"$SHA\""
+            echo 'root = "kosmickrisp"'
+            echo 'default = true'
+            echo 'env = { CX_LIBVULKAN = "{dir}/lib/libvulkan.1.dylib", CX_ACTIVE_GRAPHICS_BACKEND = "wined3d", VK_DRIVER_FILES = "{dir}/share/vulkan/icd.d/kosmickrisp_icd.json" }'
+            echo '```'
+            echo
+            echo "Licenses (texts in \`kosmickrisp/share/licenses/\`):"
+            echo
+            echo "- Mesa (KosmicKrisp) is licensed under the MIT license. Source: https://gitlab.freedesktop.org/mesa/mesa (commit in the build info above)."
+            echo "- The Khronos Vulkan-Loader is licensed under the Apache License 2.0. Source: https://github.com/KhronosGroup/Vulkan-Loader"
+            echo "- SPIRV-Tools (linked into the driver) is licensed under the Apache License 2.0. Source: https://github.com/KhronosGroup/SPIRV-Tools"
+            echo
+            echo "Mesa patch \`0001-kk-expose-fillModeNonSolid-through-Metal-s-triangle-fill-mode.patch\`"
+            echo "by Nilton Perim Neto, from dappermint/winecx-gptk PR 17 (https://github.com/dappermint/winecx-gptk/pull/17)."
+            echo "It is in \`patches/mesa/\` of this repo."
+          } > dist/notes.md
+
+      - name: Upload logs and archive
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kk-${{ inputs.version }}
+          path: |
+            out/logs/
+            out/build-info.txt
+            dist/
+            dist-unverified/
+          if-no-files-found: ignore
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" dist/*.tar.xz dist/*.sha256 \
+            --title "KosmicKrisp $VERSION" --notes-file dist/notes.md
