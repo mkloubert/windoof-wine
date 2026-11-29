@@ -92,6 +92,11 @@ export CPPFLAGS="-I$DEPS/include"
 export CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-deprecated-declarations -Wno-incompatible-pointer-types -Wno-int-conversion"
 export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig"
 export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
+# Also give the flags directly, in case pkg-config does not find a package.
+export FREETYPE_CFLAGS="-I$DEPS/include/freetype2"
+export FREETYPE_LIBS="-L$PREFIX/lib -lfreetype"
+export GNUTLS_CFLAGS="-I$DEPS/include"
+export GNUTLS_LIBS="-L$PREFIX/lib -lgnutls"
 
 mkdir -p "$WORK/build"
 cd "$WORK/build"
@@ -139,6 +144,20 @@ for need in "freetype" "gnutls" "MoltenVK" ; do
   fi
 done
 cp config.log "$STAGE/config.log"
+
+# Wine's configure keeps only the leaf name of libraries it dlopen()s, e.g.
+# SONAME_LIBGNUTLS "libgnutls.30.dylib". macOS does not search a leaf name in
+# our wine/lib. For every library we bundle, use "@rpath/<name>" instead:
+# dlopen() then uses the rpaths of the calling module (-> wine/lib).
+CONFIG_H="$WORK/build/include/config.h"
+grep -E '^#define SONAME_[A-Z0-9_]+ "[^"/]+\.dylib"' "$CONFIG_H" | while read -r _ macro value; do
+  name=${value//\"/}
+  if [ -e "$PREFIX/lib/$name" ]; then
+    sed -i '' "s|^#define $macro \"$name\"|#define $macro \"@rpath/$name\"|" "$CONFIG_H"
+    echo "soname: $macro -> @rpath/$name"
+  fi
+done
+grep -E '^#define SONAME_' "$CONFIG_H" | tee "$STAGE/sonames.txt"
 
 # --- build and install ----------------------------------------------------------
 if ! make -j"$JOBS" > "$STAGE/make.log" 2>&1; then

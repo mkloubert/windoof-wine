@@ -69,6 +69,12 @@ export DYLD_FALLBACK_LIBRARY_PATH=/usr/lib
 if ! "$PREFIX/bin/wine" wineboot --init > "$TP.wineboot.log" 2>&1; then
   echo "FAIL: wineboot --init"; tail -n 40 "$TP.wineboot.log"; fail=1
 fi
+# The bundled libraries must really load (fonts and encryption).
+for msg in "cannot find the FreeType" "Can't init FreeType" "failed to load libgnutls"; do
+  if grep -q "$msg" "$TP.wineboot.log"; then
+    echo "FAIL: wine says: $msg"; fail=1
+  fi
+done
 "$PREFIX/bin/wineserver" -w || true
 out=$("$PREFIX/bin/wine" cmd /c ver 2>&1 || true)
 echo "$out" | tail -n 5

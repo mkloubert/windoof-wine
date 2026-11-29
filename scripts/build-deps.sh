@@ -114,6 +114,20 @@ build_autotools gnutls "$WORK/gnutls-3.8.14" \
   --without-idn --without-brotli --without-zstd --without-tpm --without-tpm2 \
   --disable-libdane --without-zlib --disable-gost
 
+# macOS has zlib only as a system library (no zlib.pc). freetype2.pc needs
+# "zlib", so describe the system zlib, else pkg-config fails for freetype2.
+mkdir -p "$DEPS/lib/pkgconfig"
+SDK=$(xcrun --show-sdk-path)
+cat > "$DEPS/lib/pkgconfig/zlib.pc" <<EOF_PC
+prefix=$SDK/usr
+includedir=\${prefix}/include
+Name: zlib
+Description: macOS system zlib
+Version: 1.2.12
+Libs: -lz
+Cflags: -I\${includedir}
+EOF_PC
+
 echo "== freetype"
 cmake -S "$SRC/freetype" -B "$WORK/freetype-build" \
   -DCMAKE_BUILD_TYPE=Release \
