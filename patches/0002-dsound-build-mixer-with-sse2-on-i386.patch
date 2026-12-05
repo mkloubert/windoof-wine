@@ -1,0 +1,19 @@
+windoof: build the DirectSound mixer with SSE2 math on i386
+
+Own patch for windoof-wine (not from upstream Wine).
+
+The 32-bit dsound.dll does its float mixing and resampling (mixer.c,
+dsound_convert.c) with x87 instructions, because i386 code is built
+without -mfpmath=sse. Rosetta 2 emulates x87 slowly. In Yuri's Revenge
+the wine_dsound_mixer thread used 100% of one core, and sound and game
+stuttered. SSE2 is present on every x86-64 CPU and in Rosetta 2. On
+x86_64 these flags are the default, so the 64-bit build does not change.
+
+--- a/dlls/dsound/Makefile.in
++++ b/dlls/dsound/Makefile.in
+@@ -17,0 +18,5 @@
++
++# windoof: the mixer runs in float. On i386 the default is x87 code, which
++# Rosetta 2 emulates slowly. Use SSE2 for the hot files only.
++mixer_EXTRADEFS = -msse2 -mfpmath=sse
++dsound_convert_EXTRADEFS = -msse2 -mfpmath=sse
